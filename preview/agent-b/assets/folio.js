@@ -1,0 +1,290 @@
+'use strict';
+const $=(s,el=document)=>el.querySelector(s),all=(s,el=document)=>[...el.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const params=new URLSearchParams(location.search);
+let lang=params.get('lang')==='zh'?'zh':'en',paused=reduce.matches;
+const tr=c=>typeof c==='string'?c:c[lang];
+const escapeText=x=>String(x).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
+const text=(source,zh)=>{
+ const c=zh?copy(source,zh):source;
+ return typeof c==='string'?escapeText(c):`<span data-en="${escapeText(c.en)}" data-zh="${escapeText(c.zh)}">${escapeText(tr(c))}</span>`
+};
+const languages=`<div class="langs" role="group" aria-label="Language"><button data-lang="en">EN</button><button data-lang="zh" lang="zh-Hant">繁中</button></div>`;
+const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /  技術美術  /  程式');
+const clip=(k,hero=false)=>`<video data-film="${k}" poster="assets/media/${k}.webp" muted ${hero?'':'loop'} playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>`;
+const shots=reel.flatMap((key,slot)=>{
+ const p=projects[key],sequence=p.opening||[p.feature];
+ return sequence.map((file,part)=>({key,slot,file,part,total:sequence.length}))
+});
+$('#top').innerHTML=`
+ <div class="stage">${shots.map(({key,file},n)=>`<div class="slide ${key} ${n?'':'live'}">${clip(file,true)}</div>`).join('')}</div>
+ <div class="topline wrap">
+  <div class="stamp">${text('Portfolio','作品集')}<i></i><b>2014 — 2026</b></div>
+  ${languages}
+ </div>
+ <div class="identity wrap"><div><div class="tiny">${text('Game developer','遊戲開發者')}</div><h1>Woo</h1><p>${role}</p></div></div>
+ <div class="bottom wrap">
+  <a class="now" href="#project-v"><strong>Project V</strong></a>
+  <div class="strip">${reel.map((key,i)=>{
+   const p=projects[key];
+   return `<button data-scene="${i}" aria-label="${p.name}" aria-pressed="${i===0}"><img src="assets/media/${p.opening?.[0]||p.feature}.webp" alt=""><i></i></button>`
+  }).join('')}</div>
+ </div>`;
+$('#work').innerHTML=`<div class="wrap dock"><a class="brand" href="#top">Woo</a>
+ <nav class="links" aria-label="Projects">${order.map(id=>`<a href="#${id}">${text(projects[id].name)}</a>`).join('')}</nav>
+ <div class="utils">${languages}</div></div>`;
+function projectPage(id){
+ const p=projects[id];
+ const credit=`<div class="credit">${p.studio?`<div class="tiny">${text(p.studio)}</div>`:''}
+  <h2>${text(p.name)}</h2><div class="role">${text(p.role)}</div></div>`;
+ const intro=p.feature?`<div class="lead">${credit}<div class="feature">${clip(p.feature)}</div></div>`:credit;
+ const blocks=p.groups.map(({id:key,title,layout,clips})=>`
+  <section class="unit ${layout}" id="set-${key}">
+   <h3>${text(title)}</h3>
+   <div class="films">${clips.map(k=>`<div class="shot">${clip(k)}</div>`).join('')}</div>
+  </section>`).join('');
+ return `<article class="chapter wrap ${p.feature?'':'compact'}" id="${id}">${intro}${blocks}</article>`
+}
+$('main').innerHTML=order.map(projectPage).join('');
+$('#profile').innerHTML=`<div>
+ <div class="tiny">${text('Profile','經歷')}</div>
+ <h2>Woo</h2><p>${role}</p>
+ </div>
+ <div class="history">
+  <div><small>2016 — 2026</small><h3>${text('Indie game developer & freelancer','獨立遊戲開發與外包接案')}</h3></div>
+  <div><small>2022 — 2026</small><h3>Endless Clouds</h3><p>Capsule Heroes · Treeverse</p></div>
+  <div><small>2014 — 2022</small><h3>${text('Rayark','雷亞遊戲')}</h3><p>Implosion · Soul of Eden</p></div>
+ </div>
+ <div class="endbar"><a href="#top">${text('Back to top','回到頂部')}</a><button id="pause-all"></button></div>`;
+// Preserve both halves of the original split-screen recordings on narrow displays.
+// One video clock drives both the source and the right-hand crop.
+const narrow=matchMedia('(max-width:720px)');
+for(const block of all('.wide .shot')){
+ const video=$('video',block);
+ const map=block.closest('.bot');
+ const cut=map?1138:960;
+ const panel=document.createElement('canvas');
+ panel.width=map?842:960;panel.height=map?640:536;
+ panel.setAttribute('aria-hidden','true');block.append(panel);
+ const context=panel.getContext('2d',{alpha:false});
+ const still=new Image();
+ let queued=false;
+ function paint(){
+  queued=false;
+  if(!narrow.matches)return;
+  const source=video.readyState>=2?video:still;
+  if(source===video||still.naturalWidth)context.drawImage(source,cut,0,panel.width,panel.height,0,0,panel.width,panel.height);
+  if(!video.paused&&!queued){
+   queued=true;
+   if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(paint);
+   else requestAnimationFrame(paint)
+  }
+ }
+ function kick(){if(!queued)paint()}
+ still.onload=kick;still.src=video.poster;
+ narrow.addEventListener('change',kick);video.addEventListener('playing',kick);
+}
+
+
+// On tall screens the centre crop otherwise hides two of the three matches.
+// The foreground follows the pullback on the same decoder and media clock.
+function frameMatches(video){
+ const slide=video.parentElement,view=document.createElement('canvas');
+ view.className='matches';view.hidden=true;view.setAttribute('aria-hidden','true');
+ slide.append(view);
+ let queued=false, width=0, height=0, previous=-1;
+ const g=view.getContext('2d');
+ function paint(t){
+  if(width>=height*1.36||!width||!height||t<4.93||t>=9.72||video.readyState<2){
+   if(!view.hidden){view.hidden=true;slide.classList.remove('pullback')}
+   return
+  }
+  const f=Math.min(1,(t-4.93)/.74),ease=f*f*(3-2*f);
+  const start=height*16/9,goal=Math.min(start,width*1.09);
+  const scale=start+(goal-start)*ease;
+  const y=height*(.5-ease*Math.min(.18,(1.36-width/height)*.21));
+  const h=scale*9/16,dpr=Math.min(2,devicePixelRatio||1);
+  const pixels=Math.round(width*dpr),pixelHeight=Math.round(height*dpr);
+  if(view.width!==pixels||view.height!==pixelHeight){view.width=pixels;view.height=pixelHeight}
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,width,height);
+  g.drawImage(video,(width-scale)*.5,y-h*.5,scale,h);
+  view.style.setProperty('--a',y-h*.5+'px');
+  view.style.setProperty('--b',y+h*.5+'px');
+  view.style.setProperty('--feather',h*.13+'px');
+  view.hidden=false;slide.classList.add('pullback')
+ }
+ function request(){
+  if(queued||video.paused||width>=height*1.36)return;
+  queued=true;
+  const advance=(_,meta)=>{
+   queued=false;
+   const t=meta?.mediaTime??video.currentTime;
+   if(t!==previous){paint(t);previous=t}
+   request()
+  };
+  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(advance);
+  else requestAnimationFrame(advance)
+ }
+ new ResizeObserver(()=>{
+  width=slide.clientWidth;height=slide.clientHeight;paint(video.currentTime);request()
+ }).observe(slide);
+ video.addEventListener('playing',request);
+ video.addEventListener('seeked',()=>paint(video.currentTime))
+}
+frameMatches($('.stage [data-film=eden-reel]'));
+const tabs=all('[data-scene]'),slides=all('.slide'),heroMovies=slides.map(el=>$('video',el));
+const videos=all('video'),onScreen=new Set();
+// Reframe the ice cave and the heavy strike at the two camera cuts on phones.
+const battleReel=$('.stage .implosion video');
+battleReel.requestVideoFrameCallback?.(function frame(_, {mediaTime}){
+ const tick=Math.round(mediaTime*30);
+ const focus=tick>=271&&tick<358?'35%':tick>=358&&tick<407?'79%':'52%';
+ if(battleReel.style.getPropertyValue('--focus')!==focus)battleReel.style.setProperty('--focus',focus);
+ battleReel.requestVideoFrameCallback(frame)
+});
+let current=0,anim=0,mark=0,fallback=0;
+const canRun=()=>!document.hidden&&!paused;
+function loadFilm(v){
+ if(!v.hasAttribute('src')){
+  const k=v.dataset.film;
+  v.muted=true;
+  v.defaultPlaybackRate=speed[k]||1;
+  v.src='assets/media/'+k+'.mp4';
+  v.playbackRate=v.defaultPlaybackRate
+ }
+}
+function run(v,on){
+ if(!on){if(!v.paused)v.pause();return}
+ loadFilm(v);
+ if(v.paused&&!v.ended)v.play().catch(()=>{})
+}
+// A trailer opening and its gameplay share one project and one progress bar.
+function projectProgress(shot,progress){
+ if(shot.total===1)return progress;
+ const first=current-shot.part;
+ let elapsed=0,total=0;
+ for(let i=0;i<shot.total;i++){
+  const duration=heroMovies[first+i].duration;
+  if(!Number.isFinite(duration)||duration<=0)return (shot.part+progress)/shot.total;
+  if(i<shot.part)elapsed+=duration;
+  if(i===shot.part)elapsed+=duration*progress;
+  total+=duration
+ }
+ return elapsed/total
+}
+function tick(now){
+ anim=0;
+ const film=heroMovies[current];
+ if(!canRun()||!onScreen.has(film))return;
+ const shot=shots[current];
+ let progress=0;
+ if(film.error||film.paused){
+  fallback+=Math.min(100,now-mark);
+  progress=fallback/7000
+ }else if(Number.isFinite(film.duration)&&film.duration>0)progress=film.currentTime/film.duration;
+ mark=now;
+ tabs[shot.slot].style.setProperty('--time',projectProgress(shot,progress));
+ if(progress>=1||film.ended){change(current+1);return}
+ anim=requestAnimationFrame(tick)
+}
+function sync(){
+ const ok=canRun();
+ const active=heroMovies[current];
+ for(const v of videos)run(v,ok&&onScreen.has(v)&&!v.hasAttribute('data-hold')&&!v.closest('[hidden]')&&(!v.closest('.puzzle')||v.hasAttribute('data-chosen'))&&(!v.closest('.stage')||v===active));
+ if(ok&&onScreen.has(active)){
+  if(shots[current].part+1<shots[current].total){
+   const next=heroMovies[current+1];
+   next.preload='auto';
+   loadFilm(next);
+   if(next.readyState>=1&&next.currentTime>0)next.currentTime=0
+  }
+  if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
+ }
+}
+const observer=new IntersectionObserver(entries=>{
+ for(const e of entries){
+  const members=e.target.tagName==='VIDEO'?[e.target]:all('video',e.target);
+  for(const v of members)if(e.isIntersecting)onScreen.add(v);else onScreen.delete(v)
+ }
+ sync()
+},{rootMargin:'12px 0px'});
+// Keep the shared clock running when only the stacked map is visible.
+for(const v of videos)observer.observe(v.closest('.wide .shot,.puzzle .films,.answers .films')||v);
+function change(i){
+ const previous=shots[current];
+ current=(i+shots.length)%shots.length;fallback=0;
+ $('.stage').classList.toggle('cut',previous.file.endsWith('-intro')&&previous.key===shots[current].key);
+ const {key,slot}=shots[current];
+ $('.now').href='#'+key;
+ $('.now strong').textContent=projects[key].name;
+ slides.forEach((el,j)=>el.classList.toggle('live',j===current));
+ tabs.forEach((tab,j)=>{
+  tab.setAttribute('aria-pressed',String(j===slot));
+  tab.style.setProperty('--time',slot===j?(paused?1:projectProgress(shots[current],0)):0)
+ });
+ const v=heroMovies[current];
+ if(v.readyState>=1&&v.currentTime>0)v.currentTime=0;
+ sync()
+}
+function selectProject(slot){
+ const chosen=(slot+reel.length)%reel.length;
+ change(shots.findIndex(s=>s.slot===chosen))
+}
+tabs.forEach((b,i)=>b.onclick=()=>{
+ if(i===shots[current].slot)location.hash=reel[i];else selectProject(i)
+});
+document.addEventListener('visibilitychange',sync);
+function motionLabel(){
+ $('#pause-all').textContent=tr(paused?copy('Resume motion','播放動態'):copy('Pause motion','暫停動態'))
+}
+function toggle(on=!paused){paused=on;motionLabel();sync()}
+$('#pause-all').onclick=()=>toggle();
+reduce.onchange=()=>toggle(reduce.matches);
+function translate(){
+ document.documentElement.lang=lang==='zh'?'zh-Hant':'en';
+ for(const el of all('[data-en]'))el.textContent=el.dataset[lang];
+ for(const b of all('[data-lang]'))b.setAttribute('aria-pressed',String(b.dataset.lang===lang));
+ $('.links').setAttribute('aria-label',tr(copy('Projects','專案')));
+ document.dispatchEvent(new Event('portfolio-language'));
+ motionLabel()
+}
+for(const b of all('[data-lang]'))b.onclick=()=>{
+ const ref=all('.lead,.unit,.compact .credit,footer').find(node=>node.getBoundingClientRect().bottom>95);
+ const old=ref?.getBoundingClientRect().top;
+ lang=b.dataset.lang;translate();
+ if(ref&&old<innerHeight)scrollBy({top:ref.getBoundingClientRect().top-old,behavior:'instant'});
+ position(true)
+};
+document.addEventListener('keydown',e=>{
+ if(e.metaKey||e.altKey||e.ctrlKey||e.isComposing||e.target.matches('input:not([type=range])'))return;
+ const k=e.key.toLowerCase();
+ if(k==='p')toggle();
+ if(e.target.matches('input'))return;
+ if(scrollY<innerHeight*.6&&['arrowleft','arrowright'].includes(k)){
+  e.preventDefault();selectProject(shots[current].slot+(k==='arrowright'?1:-1))
+ }
+});
+const chapters=all('.chapter'),nav=$('.links');
+let active='';
+function edges(){
+ nav.classList.toggle('more-left',nav.scrollLeft>1);
+ nav.classList.toggle('more-right',nav.scrollWidth-nav.clientWidth-nav.scrollLeft>1)
+}
+nav.addEventListener('scroll',edges,{passive:true});
+function position(force=false){
+ const section=chapters.filter(x=>x.getBoundingClientRect().top<Math.max(innerHeight*.34,$('#work').offsetHeight+24)).pop()?.id||'';
+ if(active===section&&!force)return;active=section;
+ for(const a of all('a',nav)){
+  if(a.hash==='#'+active){
+   a.setAttribute('aria-current','location');
+   if(nav.scrollWidth>nav.clientWidth)nav.scrollLeft=a.offsetLeft-nav.clientWidth/2+a.clientWidth/2
+  }else a.removeAttribute('aria-current')
+ }
+ if(!section)nav.scrollLeft=0;
+ edges()
+}
+addEventListener('scroll',()=>position(),{passive:true});
+new ResizeObserver(()=>position(true)).observe(nav);
+translate();selectProject(Math.max(0,reel.indexOf(params.get('project'))));position(true);
+if(location.hash)requestAnimationFrame(()=>document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({behavior:'instant'}));
