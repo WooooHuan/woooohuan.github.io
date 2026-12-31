@@ -51,7 +51,7 @@ $('#profile').innerHTML=`<div>
  <h2>Woo</h2><p>${role}</p>
  </div>
  <div class="history">
-  <div><small>2016 — 2026</small><h3>${text('Indie game developer & freelancer','獨立遊戲開發與外包接案')}</h3></div>
+  <div><small>2016 — 2026</small><h3>${text('Indie game developer & freelancer','獨立遊戲開發與外包接案')}</h3><p>Project V · Coring · Gravidot</p></div>
   <div><small>2022 — 2026</small><h3>Endless Clouds</h3><p>Capsule Heroes · Treeverse</p></div>
   <div><small>2014 — 2022</small><h3>${text('Rayark','雷亞遊戲')}</h3><p>Implosion · Soul of Eden</p></div>
  </div>
