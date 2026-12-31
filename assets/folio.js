@@ -15,8 +15,9 @@ const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /
 const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600px)').matches || !!navigator.connection?.saveData;
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
- ((!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
-const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+'?v=22';
+ ((key==='pv-highlights'||key==='pv-red') && ext==='mp4'?'?v=23':
+  (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
+const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=23':'?v=22');
 const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'nav');
 const filmURL=v=>{
  const file=v.dataset.film;
@@ -90,6 +91,7 @@ $('#profile').innerHTML=`<div>
 // WebKit can clear the native poster as soon as play() starts loading.
 // Keep a separate still in front until a frame reaches the compositor.
 function guardFirstFrame(v){
+ const minimumTime=phone ? .06 : .025;
  const still=new Image();
  still.className='film-still';
  still.alt='';
@@ -111,7 +113,7 @@ function guardFirstFrame(v){
  function reveal(){
   if(shown||v.paused||v.readyState<2||v.seeking||v.error)return;
   // WebKit can notify frame zero on re-entry before painting the video.
-  if(v.currentTime<.06)return;
+  if(v.currentTime<minimumTime)return;
   shown=true;
   v.removeEventListener('cover-ready',updateCover);
   // Keep a fallback behind the video if its surface is recycled during a swipe.
@@ -127,14 +129,14 @@ function guardFirstFrame(v){
   if(v.requestVideoFrameCallback){
    v.requestVideoFrameCallback(function next(){
     if(shown||v.paused||v.error)return;
-    if(v.currentTime<.06)v.requestVideoFrameCallback(next);
+    if(v.currentTime<minimumTime)v.requestVideoFrameCallback(next);
     else requestAnimationFrame(reveal)
    })
   }else requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
  // Some mobile engines suppress frame callbacks for covered videos.
  function fallback(){
-  if(!v.paused&&v.readyState>=2&&v.currentTime>=.06)
+  if(!v.paused&&v.readyState>=2&&v.currentTime>=minimumTime)
    requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
  v.addEventListener('playing',start);
@@ -146,10 +148,9 @@ all('video').forEach(guardFirstFrame);
 const narrow=matchMedia('(max-width:720px)');
 for(const block of all('.wide .shot')){
  const video=$('video',block);
- const map=block.closest('.bot');
- const cut=map?1138:960;
+ const cut=1138;
  const panel=document.createElement('canvas');
- panel.width=map?842:960;panel.height=map?640:536;
+ panel.width=842;panel.height=640;
  panel.setAttribute('aria-hidden','true');block.append(panel);
  const context=panel.getContext('2d',{alpha:false});
  const still=$('.film-still',block);
@@ -264,7 +265,7 @@ function projectProgress(shot,progress){
  return elapsed/total
 }
 // Only the next film is eligible, including the final-to-first transition.
-const advanceSeconds=2;
+const advanceSeconds=phone?2:4;
 let queuedFilm=null;
 function warmNext(){
  const next=heroMovies[(current+1)%heroMovies.length];
@@ -306,11 +307,59 @@ function sync(){
   if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
  }
 }
+// On desktops, buffer one upcoming row on the actual players. Let the visible
+// clips start first and skip the rows a visitor passes in a fast scroll.
+let queueDesktop=()=>{};
+if(!phone && !navigator.connection?.saveData){
+ let timer,forward=true,y=scrollY;
+ const rows=all('main .feature,main .unit');
+ const nearby=new Set();
+ const ahead=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries)
+   if(isIntersecting)nearby.add(target);else nearby.delete(target);
+  queueDesktop()
+ },{rootMargin:'900px 0px'});
+ function prepare(){
+  if(!canRun()||navigator.connection?.saveData)return;
+  // No speculative transfers on slow connections or before visible playback.
+  if(/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType))return;
+  for(const v of onScreen){
+   if(v.paused||v.closest('[hidden]'))continue;
+   if(v.readyState<3||v.currentTime<.1)return
+  }
+  let closest=Infinity,group=[];
+  for(const row of rows){
+   if(!nearby.has(row))continue;
+   for(const v of all('video',row)){
+    if(v.closest('[hidden]')||v.hasAttribute('data-hold'))continue;
+    const rect=v.getBoundingClientRect();
+    const d=forward?rect.top-innerHeight:66-rect.bottom;
+    if(!rect.width||d<0||d>900||d>closest+2)continue;
+    if(d<closest-2){closest=d;group=[]}
+    group.push(v)
+   }
+  }
+  for(const v of group){
+   if(!v.hasAttribute('src')){v.preload='auto';loadFilm(v)}
+  }
+ }
+ queueDesktop=()=>{
+  clearTimeout(timer);
+  timer=setTimeout(prepare,150)
+ };
+ for(const row of rows)ahead.observe(row);
+ addEventListener('scroll',()=>{
+  if(scrollY!==y)forward=scrollY>y;
+  y=scrollY;queueDesktop()
+ },{passive:true});
+ document.addEventListener('playing',queueDesktop,true);
+ document.addEventListener('visibilitychange',queueDesktop)
+}
 // Scrolling past a chapter should not start a download for every passing row.
 const delays=new WeakMap();
 // Exclude the area hidden behind the project bar. A direct jump to puzzles
 // must not also download the previous pair of combat videos.
-const minVisible=phone ? .18 : .10;
+const minVisible=phone ? .18 : 0;
 let lastScroll=-Infinity;
 addEventListener('scroll',()=>{lastScroll=performance.now()},{passive:true});
 const observer=new IntersectionObserver(entries=>{
@@ -326,7 +375,7 @@ const observer=new IntersectionObserver(entries=>{
   }else enter()
  }
  sync()
-},{rootMargin:phone?'-78px 0px 0px':'-66px 0px 0px',threshold:minVisible});
+},{rootMargin:phone?'-78px 0px 0px':'-66px 0px 12px',threshold:minVisible});
 // Keep the shared clock running when only the stacked map is visible.
 function watchFilms(){
  for(const v of videos){

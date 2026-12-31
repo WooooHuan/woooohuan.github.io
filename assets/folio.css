@@ -97,6 +97,7 @@ main{background:var(--base)}
 .feature video,.shot video,.film-still{position:absolute;inset:0}
 .film-still{pointer-events:none;transition:opacity .12s ease-out}
 .film-still.revealed{opacity:0}
+@media (min-width:721px) and (pointer:fine){.film-still{transition-duration:65ms}}
 .compact .credit{padding:0;display:grid;grid-template-columns:1fr auto;align-items:end;justify-content:space-between}
 .compact .credit .tiny{grid-column:1/-1}
 .compact .role{text-align:right;max-width:none}
@@ -106,7 +107,6 @@ main{background:var(--base)}
 .films{display:grid;gap:var(--gap);grid-template-columns:repeat(2,minmax(0,1fr))}
 .three .films{grid-template-columns:repeat(3,minmax(0,1fr))}
 .wide .films{display:block}.wide canvas{display:none}
-.arena .shot{aspect-ratio:1920/536}
 .bot .films{display:grid;grid-template-columns:minmax(0,1fr)}
 .bot .shot{aspect-ratio:1980/640}
 @media(min-width:721px){
@@ -208,13 +208,12 @@ main{background:var(--base)}
  .cinema .shot:first-child{grid-row:auto;grid-column:1/-1}
  .cinema .shot:not(:first-child){aspect-ratio:2.25}
  .wide .shot{display:grid;gap:var(--gap);background:none}
- .arena .shot,.bot .shot{aspect-ratio:auto}
+ .bot .shot{aspect-ratio:auto}
  .wide video{position:static;aspect-ratio:var(--ratio);object-fit:cover;height:auto}
  .wide .shot{--ratio:16/9}
  .wide .shot :is(video,.film-still){width:100%;object-position:left center}
  .wide .shot .film-still{grid-area:1/1/2/2}
  .wide canvas{display:block;width:100%;height:auto;}
- .arena .shot{--ratio:960/536}
  .bot .shot{--ratio:1138/640}
  #profile{display:block;padding-bottom:26px}
  .history{margin:34px 0 40px}.history h3{font-size:22px}

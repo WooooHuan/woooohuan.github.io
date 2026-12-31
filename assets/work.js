@@ -17,7 +17,7 @@ const projects={
   feature:'YT322-teaser',opening:['capsule-home'],
   groups:[
    group('modes','Territory, Grab & Survival','搶地、爭奪與生存戰','three','ch-territory','ch-grab-079','ch-survival-080'),
-   group('arena','Designing a breakable arena','讓地板改變戰局','wide arena','YT004'),
+   group('counters','Projectile reflection & knockback','投射物反彈與擊退','pair','ch-reflect','ch-knockback'),
    group('bots','Bot movement & combat','AI Bot 走位與交鋒','wide bot','ch-bot-skill','ch-bot-flank')
   ]
  },
@@ -27,6 +27,7 @@ const projects={
   feature:'YT324-teaser',opening:['treeverse-intro','YT324-teaser'],
   groups:[
    group('weapons','Greatsword slams, shield rushes & retreating shots','大劍震地、劍盾突進與後躍射擊','three weapons','tv-greatsword','tv-shield','tv-bow'),
+   group('encounters','Boss encounter tests','首領戰測試','three','tv-wolf','tv-solon','tv-field'),
    group('timing','From timeline to impact','從技能時間軸到命中判定','timing','editor','boss-warning')
   ]
  },

@@ -1,6 +1,5 @@
 'use strict';
 (() => {
- const rate=(v,s)=>{ if(v.playbackRate!==s)v.playbackRate=s };
  const frame=(v,draw)=>{
   let pending=false;
   function loop(){
@@ -80,8 +79,6 @@
   const t=red.currentTime, n=t*120, delta=blue.currentTime-t;
   if(Math.abs(delta)>.068&&Math.abs(delta)<frames/120-.08)blue.currentTime=t;
   // The colored spans show this recording's telegraph-to-response interval.
-  const scale=(n>=60&&n<150)||(n>=623&&n<719) ? .55 : 1;
-  rate(red,scale);rate(blue,scale);
   showBeat(0,blue.currentTime*120);showBeat(1,n)
  }
  showBeat(0,0);showBeat(1,0);
@@ -222,5 +219,5 @@
  });
  const query=Number(params.get('level'))-1;
  full=params.get('run')==='full';
- choose(movies[query]?query:1);
+ choose(movies[query]?query:picks[0]);
 })();
