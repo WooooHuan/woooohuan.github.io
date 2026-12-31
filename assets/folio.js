@@ -308,11 +308,35 @@ function sync(){
   if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
  }
 }
-// Regular playback always starts in sync(). Speculation uses the same players,
-// so scrolling into a queued film promotes it without reopening the source.
+// Start nearby videos on the same players used for playback. Chromium may
+// discard earlier buffers if too many paused players are opened. Its HTTP
+// cache can accept distant clips without opening another player. In WebKit
+// a media range request can miss that cache, so keep native preloading there.
 {
  const connection=navigator.connection;
  const library=all('main video');
+ const useCache=/Chrom(?:ium|e)\//.test(navigator.userAgent) &&
+    /^https?:$/.test(location.protocol) && window.fetch && window.AbortController && window.ReadableStream;
+ const attempted=new Set();
+ let saving=null;
+ async function cacheFilm(v){
+  const controller=new AbortController();
+  saving={v,controller,last:performance.now()};
+  try{
+   const response=await fetch(filmURL(v),{signal:controller.signal,priority:'low'});
+   if(!response.ok||!response.body)return;
+   // Drain one response at a time into the browser cache without storing
+   // entire movies in JavaScript memory.
+   const reader=response.body.getReader();
+   while(!(await reader.read()).done)saving.last=performance.now()
+  }catch{
+   // A normal video request is still made when the clip approaches.
+  }finally{
+   if(!controller.signal.aborted)attempted.add(v.dataset.film);
+   saving=null;
+   queue()
+  }
+ }
  let timer,watchdog,forward=true,y=scrollY,pending=[],started=false,done=false;
  const idle=phone?800:150;
  function allowed(){
@@ -371,16 +395,17 @@ function sync(){
    ranked.push({v,score:distance+(reverse?innerHeight*2:0)})
   }
   ranked.sort((a,b)=>a.score-b.score);
-  if(ranked.length){
+  if(ranked.length && ranked[0].score<innerHeight){
    const nearest=ranked[0];
-   // Prime a nearby row together. Distant films are requested one at a time.
-   if(nearest.score<innerHeight)
-    return ranked.filter(row=>row.score<=nearest.score+2).map(row=>row.v);
-   return [nearest.v]
+   return ranked.filter(row=>row.score<=nearest.score+2).map(row=>row.v)
   }
   // Defer other trailer openings and unselected full runs until the page is ready.
-  const extra=heroMovies.find(missing)||optional[0];
-  return extra?[extra]:[]
+  const unseen=v=>missing(v)&&!attempted.has(v.dataset.film);
+  const extra=ranked.find(row=>unseen(row.v))?.v || heroMovies.find(unseen)||optional.find(unseen);
+  if(!extra)return [];
+  if(!useCache)return [extra];
+  if(!saving)cacheFilm(extra);
+  return null
  }
  function prepare(){
   timer=0;
@@ -389,14 +414,26 @@ function sync(){
   // A loop boundary or a short seek may temporarily unset readyState without
   // another progress event. Resume the queue once playback is healthy again.
   watchdog=setTimeout(()=>queue(),850);
+  if(saving && performance.now()-saving.last>20000){
+   attempted.add(saving.v.dataset.film);
+   saving.controller.abort()
+  }
   if(!foregroundReady())return;
   pending=pending.filter(v=>!onScreen.has(v)&&!settled(v));
   if(pending.length)return;
-  pending=chooseNext();
+  const next=chooseNext();
+  if(next===null)return;
+  if(saving && next.length){
+   if(next.includes(saving.v))return;
+   saving.controller.abort()
+  }
+  pending=next;
   if(!pending.length){done=true;clearTimeout(watchdog);return}
   for(const v of pending){v.preload='auto';loadFilm(v)}
  }
  function queue(reset=false){
+  if(saving && (!allowed()||saving.v.hasAttribute('src')))saving.controller.abort();
+  if(done && reset && attempted.size)done=false;
   if(done)return;
   if(reset){clearTimeout(timer);timer=0}
   if(!timer && allowed())timer=setTimeout(prepare,reset?idle:100)
@@ -405,7 +442,7 @@ function sync(){
   if(scrollY!==y)forward=scrollY<=0||scrollY>y;
   y=scrollY;queue(true)
  },{passive:true});
- for(const event of ['playing','canplaythrough','progress','suspend','error','stalled'])
+ for(const event of ['playing','pause','canplaythrough','progress','suspend','error','stalled'])
   document.addEventListener(event,({target:v})=>{
    if(v.tagName!=='VIDEO')return;
    if(event==='playing')started=true;
