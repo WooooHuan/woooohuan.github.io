@@ -308,53 +308,114 @@ function sync(){
   if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
  }
 }
-// On desktops, buffer one upcoming row on the actual players. Let the visible
-// clips start first and skip the rows a visitor passes in a fast scroll.
-let queueDesktop=()=>{};
-if(!phone && !navigator.connection?.saveData){
- let timer,forward=true,y=scrollY;
- const rows=all('main .feature,main .unit');
- const nearby=new Set();
- const ahead=new IntersectionObserver(entries=>{
-  for(const {target,isIntersecting} of entries)
-   if(isIntersecting)nearby.add(target);else nearby.delete(target);
-  queueDesktop()
- },{rootMargin:'900px 0px'});
- function prepare(){
-  if(!canRun()||navigator.connection?.saveData)return;
-  // No speculative transfers on slow connections or before visible playback.
-  if(/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType))return;
-  for(const v of onScreen){
-   if(v.paused||v.closest('[hidden]'))continue;
-   if(v.readyState<3||v.currentTime<.1)return
-  }
-  let closest=Infinity,group=[];
-  for(const row of rows){
-   if(!nearby.has(row))continue;
-   for(const v of all('video',row)){
-    if(v.closest('[hidden]')||v.hasAttribute('data-hold'))continue;
-    const rect=v.getBoundingClientRect();
-    const d=forward?rect.top-innerHeight:66-rect.bottom;
-    if(!rect.width||d<0||d>900||d>closest+2)continue;
-    if(d<closest-2){closest=d;group=[]}
-    group.push(v)
-   }
-  }
-  for(const v of group){
-   if(!v.hasAttribute('src')){v.preload='auto';loadFilm(v)}
-  }
+// Regular playback always starts in sync(). Speculation uses the same players,
+// so scrolling into a queued film promotes it without reopening the source.
+{
+ const connection=navigator.connection;
+ const library=all('main video');
+ let timer,watchdog,forward=true,y=scrollY,pending=[],started=false,done=false;
+ const idle=phone?800:150;
+ function allowed(){
+  return canRun() && !connection?.saveData && navigator.onLine!==false &&
+    !/^(slow-2g|2g)$/.test(connection?.effectiveType)
  }
- queueDesktop=()=>{
-  clearTimeout(timer);
-  timer=setTimeout(prepare,150)
- };
- for(const row of rows)ahead.observe(row);
+ function ahead(v){
+  const t=v.currentTime,ranges=v.buffered;
+  for(let i=0;i<ranges.length;i++)
+   if(ranges.start(i)<=t+.05 && ranges.end(i)>=t)return ranges.end(i)-t;
+  return 0
+ }
+ // Some WebKit builds pause a muted loop just after seeking to frame zero.
+ // Resume only a visible, previously played loop. Respect explicit pauses.
+ document.addEventListener('pause',({target:v})=>{
+  if(v.tagName!=='VIDEO'||!v.loop||!v.played.length||v.currentTime>.08)return;
+  requestAnimationFrame(()=>{
+   if(canRun()&&onScreen.has(v)&&!v.closest('[hidden]')&&v.paused&&!v.error)run(v,true)
+  })
+ },true);
+ function foregroundReady(){
+  if(queuedFilm && onScreen.has(heroMovies[current]))return false;
+  for(const v of onScreen){
+   if(v.closest('[hidden]') || v.error || v.hasAttribute('data-hold') ||
+      (v.closest('.stage') && v!==heroMovies[current]))continue;
+   if(v.paused || v.seeking || v.readyState<3 || v.currentTime<(phone ? .65 : .1))return false;
+   // WebKit may report no buffered ranges even at HAVE_ENOUGH_DATA.
+   if(v.buffered.length && ahead(v)+.08<Math.min(phone?5:1.5,v.duration-v.currentTime))return false
+  }
+  return started
+ }
+ function settled(v){
+  if(v.error || v.networkState===v.NETWORK_NO_SOURCE)return true;
+  // Respect a browser that suspends a preload after the first few seconds.
+  if(v.networkState===v.NETWORK_IDLE && v.readyState>=1)return true;
+  if(!v.buffered.length)return v.readyState===4;
+  return ahead(v)+.08>=v.duration-v.currentTime
+ }
+ function chooseNext(){
+  const loaded=new Set(videos.filter(v=>v.hasAttribute('src')).map(v=>v.dataset.film));
+  const missing=v=>!loaded.has(v.dataset.film)&&!v.hasAttribute('data-hold');
+  const atTop=onScreen.has(heroMovies[current]);
+  const next=heroMovies[(current+1)%heroMovies.length];
+  if(atTop && missing(next))return [next];
+  const edge=$('#work').offsetHeight,ranked=[],optional=[];
+  for(const v of library){
+   if(!missing(v))continue;
+   if(v.closest('[hidden]')){optional.push(v);continue}
+   if(onScreen.has(v))continue;
+   const box=v.getBoundingClientRect();
+   if(!box.width||!box.height)continue;
+   const below=box.top>=innerHeight,above=box.bottom<=edge;
+   const distance=below?box.top-innerHeight:above?edge-box.bottom:0;
+   // A change of direction or an anchor jump changes the order, not eligibility.
+   const reverse=forward?above:below;
+   ranked.push({v,score:distance+(reverse?innerHeight*2:0)})
+  }
+  ranked.sort((a,b)=>a.score-b.score);
+  if(ranked.length){
+   const nearest=ranked[0];
+   // Prime a nearby row together. Distant films are requested one at a time.
+   if(nearest.score<innerHeight)
+    return ranked.filter(row=>row.score<=nearest.score+2).map(row=>row.v);
+   return [nearest.v]
+  }
+  // Defer other trailer openings and unselected full runs until the page is ready.
+  const extra=heroMovies.find(missing)||optional[0];
+  return extra?[extra]:[]
+ }
+ function prepare(){
+  timer=0;
+  clearTimeout(watchdog);
+  if(done||!allowed()||!started)return;
+  // A loop boundary or a short seek may temporarily unset readyState without
+  // another progress event. Resume the queue once playback is healthy again.
+  watchdog=setTimeout(()=>queue(),850);
+  if(!foregroundReady())return;
+  pending=pending.filter(v=>!onScreen.has(v)&&!settled(v));
+  if(pending.length)return;
+  pending=chooseNext();
+  if(!pending.length){done=true;clearTimeout(watchdog);return}
+  for(const v of pending){v.preload='auto';loadFilm(v)}
+ }
+ function queue(reset=false){
+  if(done)return;
+  if(reset){clearTimeout(timer);timer=0}
+  if(!timer && allowed())timer=setTimeout(prepare,reset?idle:100)
+ }
  addEventListener('scroll',()=>{
-  if(scrollY!==y)forward=scrollY>y;
-  y=scrollY;queueDesktop()
+  if(scrollY!==y)forward=scrollY<=0||scrollY>y;
+  y=scrollY;queue(true)
  },{passive:true});
- document.addEventListener('playing',queueDesktop,true);
- document.addEventListener('visibilitychange',queueDesktop)
+ for(const event of ['playing','canplaythrough','progress','suspend','error','stalled'])
+  document.addEventListener(event,({target:v})=>{
+   if(v.tagName!=='VIDEO')return;
+   if(event==='playing')started=true;
+   if(event==='stalled'||event==='suspend')pending=pending.filter(item=>item!==v);
+   queue(event==='playing')
+  },true);
+ document.addEventListener('visibilitychange',()=>queue(true));
+ addEventListener('resize',()=>queue(true));
+ addEventListener('online',()=>queue(true));
+ connection?.addEventListener?.('change',()=>queue(true))
 }
 // Scrolling past a chapter should not start a download for every passing row.
 const delays=new WeakMap();
@@ -371,7 +432,8 @@ const observer=new IntersectionObserver(entries=>{
   if(!e.isIntersecting || e.intersectionRatio<minVisible){
    for(const v of members)onScreen.delete(v)
   }
-  else if(phone&&performance.now()-lastScroll<120&&!e.target.closest('.stage')){
+  else if(phone&&performance.now()-lastScroll<120&&!e.target.closest('.stage')&&
+          members.some(v=>!v.closest('[hidden]')&&v.readyState<3)){
    delays.set(e.target,setTimeout(()=>{enter();sync()},100))
   }else enter()
  }
