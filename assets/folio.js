@@ -16,20 +16,23 @@ const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600p
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
  ((!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
-const coverURL=k=>mediaURL(k,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'');
-const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'');
+const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+'?v=22';
+const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'nav');
 const filmURL=v=>{
  const file=v.dataset.film;
  return mediaURL(file,'mp4',phone&&phoneMedia.videos.includes(file)?'compact':'')
 };
 function cover(v){
  if(v.hasAttribute('poster'))return;
- v.poster=coverURL(v.dataset.film);
+ v.poster=coverURL(v.dataset.film,v.dataset.entry);
  v.dispatchEvent(new Event('cover-ready'))
 }
-function stillFor(v,img){
- const update=()=>{if(v.hasAttribute('poster'))img.src=v.poster};
- if(v.hasAttribute('poster'))update();else v.addEventListener('cover-ready',update,{once:true})
+// A deep link can enter the continuous puzzle reel at another chapter.
+function chooseEntry(v,key){
+ if((v.dataset.entry||v.dataset.film)===key || v.nextElementSibling.classList.contains('revealed'))return;
+ v.dataset.entry=key;
+ if(v.hasAttribute('poster'))v.poster=coverURL(v.dataset.film,key);
+ v.dispatchEvent(new Event('cover-ready'))
 }
 const artwork=new IntersectionObserver(entries=>{
  for(const {target,isIntersecting} of entries){
@@ -91,18 +94,26 @@ function guardFirstFrame(v){
  still.className='film-still';
  still.alt='';
  still.setAttribute('aria-hidden','true');
- const preview=phoneMedia.stills?.[v.dataset.film];
- if(preview)still.src='data:image/webp;base64,'+preview;
  v.after(still);
+ let shown=false,preview;
  const poster=new Image();
- poster.onload=()=>{if(!shown)still.src=poster.src};
- stillFor(v,poster);
- let shown=false;
+ poster.onload=()=>{if(!shown && poster.src===v.poster)still.src=poster.src};
+ function updateCover(){
+  const next=phoneMedia.stills[v.dataset.entry||v.dataset.film];
+  if(next && next!==preview){
+   preview=next;
+   still.src='data:image/webp;base64,'+preview;
+  }
+  if(v.hasAttribute('poster'))poster.src=v.poster
+ }
+ v.addEventListener('cover-ready',updateCover);
+ updateCover();
  function reveal(){
   if(shown||v.paused||v.readyState<2||v.seeking||v.error)return;
   // WebKit can notify frame zero on re-entry before painting the video.
   if(v.currentTime<.06)return;
   shown=true;
+  v.removeEventListener('cover-ready',updateCover);
   // Keep a fallback behind the video if its surface is recycled during a swipe.
   if(preview && !v.closest('.stage')){
    const position=v.closest('.wide')?'left center':'center';

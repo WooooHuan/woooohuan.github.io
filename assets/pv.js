@@ -84,7 +84,7 @@
   rate(red,scale);rate(blue,scale);
   showBeat(0,blue.currentTime*120);showBeat(1,n)
  }
- showBeat(0,80);showBeat(1,78);
+ showBeat(0,0);showBeat(1,0);
  frame(pair[1],compare);
 
  const sceneNames=[
@@ -92,7 +92,7 @@
   copy('Cherry Dusk','櫻映暮湖'),copy('Moonlit Lanterns','月下流燈')
  ];
  const highlights=phoneMedia.highlights;
- const picks=[1,4,0,3,2];
+ const picks=phoneMedia.highlightOrder.map(n=>n-1);
  const section=$('#set-puzzles'),stage=$('.films',section),movies=all('video',stage);
  const recap=movies.pop();
  const panel=document.createElement('div');
@@ -180,6 +180,7 @@
  function choose(i,at=0){
   const v=full?movies[i]:recap;
   const seek=full?at:chapters.find(c=>c.i===i).at;
+  if(v===recap)chooseEntry(v,seek?'pv-highlights-'+(i+1):'pv-highlights');
   prepared=-1;
   if(v!==activeFilm){
    if(activeFilm)activeFilm.pause();
