@@ -15,12 +15,11 @@ const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /
 const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600px)').matches || !!navigator.connection?.saveData;
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
- (key.endsWith('-routes')?'?v=16':'');
+ ((!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
 const coverURL=k=>mediaURL(k,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'');
 const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'');
 const filmURL=v=>{
  const file=v.dataset.film;
- if(v.dataset.pick)return mediaURL('pick-'+v.dataset.pick,'mp4','compact');
  return mediaURL(file,'mp4',phone&&phoneMedia.videos.includes(file)?'compact':'')
 };
 function cover(v){
@@ -248,6 +247,9 @@ function sync(){
 }
 // Scrolling past a chapter should not start a download for every passing row.
 const delays=new WeakMap();
+// Exclude the area hidden behind the project bar. A direct jump to puzzles
+// must not also download the previous pair of combat videos.
+const minVisible=phone ? .18 : .10;
 let lastScroll=-Infinity;
 addEventListener('scroll',()=>{lastScroll=performance.now()},{passive:true});
 const observer=new IntersectionObserver(entries=>{
@@ -255,7 +257,7 @@ const observer=new IntersectionObserver(entries=>{
   const members=e.target.tagName==='VIDEO'?[e.target]:all('video',e.target);
   clearTimeout(delays.get(e.target));
   const enter=()=>{for(const v of members)onScreen.add(v)};
-  if(!e.isIntersecting || (phone && e.intersectionRatio<.18)){
+  if(!e.isIntersecting || e.intersectionRatio<minVisible){
    for(const v of members)onScreen.delete(v)
   }
   else if(phone&&performance.now()-lastScroll<120&&!e.target.closest('.stage')){
@@ -263,7 +265,7 @@ const observer=new IntersectionObserver(entries=>{
   }else enter()
  }
  sync()
-},phone?{rootMargin:'-78px 0px 0px',threshold:.18}:{rootMargin:'12px 0px'});
+},{rootMargin:phone?'-78px 0px 0px':'-66px 0px 0px',threshold:minVisible});
 // Keep the shared clock running when only the stacked map is visible.
 function watchFilms(){
  for(const v of videos){

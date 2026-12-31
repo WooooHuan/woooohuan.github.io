@@ -92,9 +92,9 @@
   copy('Cherry Dusk','櫻映暮湖'),copy('Moonlit Lanterns','月下流燈')
  ];
  const highlights=phoneMedia.highlights;
- const covers=[1365,3484,10837,16572,13407];
  const picks=[1,4,0,3,2];
  const section=$('#set-puzzles'),stage=$('.films',section),movies=all('video',stage);
+ const recap=movies.pop();
  const panel=document.createElement('div');
  panel.className='isometric';
  panel.innerHTML='<canvas aria-hidden="true"></canvas>';
@@ -136,134 +136,85 @@
   const next=mmss(t)+' / '+mmss(L.T);
   if(next!==lastClock){clock.textContent=lastClock=next}
  }
- // Seek the next clip while it is hidden. Keep the outgoing frame, map and
- // clock together until the destination has decoded the requested shot.
- let waiting=null, prepared=-1;
- const following=()=>full?(selected+1)%movies.length:picks[(picks.indexOf(selected)+1)%picks.length];
- const startAt=i=>full?0:highlights[i][0];
- // Highlight files begin at time zero. The map, cues and slider always use level time.
- const levelTime=v=>v.currentTime+Number(v.dataset.offset||0);
- function selectFile(i){
-  const v=movies[i],pick=phone&&!full?String(i+1):'';
-  if((v.dataset.pick||'')===pick)return;
-  if(v.hasAttribute('src')&&i===selected&&v.readyState>=2&&!v.seeking)
-   holdFrame(v,v.parentElement,true);
-  v.dataset.pick=pick;
-  v.dataset.offset=pick?highlights[i][0]:0;
-  pending.delete(v);
-  if(v.hasAttribute('src')){
-   v.src=filmURL(v);
-   v.load()
+ // One continuous reel with a native loop. No source changes or long-file
+ // seeks between shots. Only the map, captions and slider use level time.
+ let cursor=0;
+ const chapters=picks.map(i=>{
+  const [start,end]=highlights[i],at=cursor;
+  cursor=Math.round((cursor+end-start)*120)/120;
+  return {i,at,offset:start-at}
+ });
+ let activeFilm=null,prepared=-1;
+ function label(i){
+  if(i===selected)return;
+  selected=i;currentStep=-1;
+  names.forEach((button,k)=>button.setAttribute('aria-pressed',String(i===k)));
+  title.innerHTML=text(sceneNames[i]);
+  map.set(routes[i]);
+  range.max=routes[i].T;
+  range.setAttribute('aria-label',tr(sceneNames[i]));
+  ticks.innerHTML=routes[i].steps.slice(1).map(s=>'<i style="left:'+100*s.t/routes[i].T+'%"></i>').join('');
+ }
+ function draw(v){
+  if(v!==activeFilm||drag||v.seeking||v.readyState<2||pending.has(v))return;
+  const t=v.currentTime;
+  if(v===recap){
+   const shot=chapters.findLast(c=>c.at<=t) || chapters[0];
+   label(shot.i);
+   paint(t+shot.offset);
+   return
+  }
+  paint(t);
+  // Preload a full recording only when the visitor is watching the full run.
+  if(!v.paused && prepared<0 && t>=routes[selected].T-3){
+   prepared=(selected+1)%movies.length;
+   const next=movies[prepared];
+   next.preload='auto';loadFilm(next);jump(next,0)
   }
  }
  function jump(v,t){
   if(v.readyState===0){pending.set(v,t);return}
   pending.delete(v);
-  if(Math.abs(levelTime(v)-t)>.003 || v.ended)v.currentTime=Math.max(0,t-Number(v.dataset.offset||0))
+  if(Math.abs(v.currentTime-t)>.003||v.ended)v.currentTime=t
  }
- function prepare(i,anchor){
-  const v=movies[i];
-  v.preload='auto';
-  selectFile(i);
-  loadFilm(v);jump(v,anchor)
- }
- function holdFrame(source,destination,untilReady=false){
-  if(reduce.matches)return;
-  const still=document.createElement('canvas');
-  still.className='route-fade';still.setAttribute('aria-hidden','true');
-  still.width=source.videoWidth||source.width;
-  still.height=source.videoHeight||source.height;
-  if(!still.width||!still.height)return;
-  const ctx=still.getContext('2d');
-  if(source===map.canvas){
-   ctx.fillStyle='#101a25';ctx.fillRect(0,0,still.width,still.height)
+ function choose(i,at=0){
+  const v=full?movies[i]:recap;
+  const seek=full?at:chapters.find(c=>c.i===i).at;
+  prepared=-1;
+  if(v!==activeFilm){
+   if(activeFilm)activeFilm.pause();
+   activeFilm=v;
+   for(const m of [...movies,recap]){
+    m.toggleAttribute('data-chosen',m===v);
+    m.parentElement.hidden=m!==v
+   }
   }
-  ctx.drawImage(source,0,0);
-  destination.append(still);
-  function releaseStill(){
-   const fade=still.animate([{opacity:1},{opacity:0}],{delay:42,duration:175,fill:'both',easing:'ease-in-out'});
-   fade.onfinish=()=>still.remove()
-  }
-  if(untilReady)source.addEventListener('loadeddata',releaseStill,{once:true});
-  else releaseStill()
+  label(i);showMode();
+  jump(v,seek);
+  paint(full?at:highlights[i][0]);
+  if(paused && v.readyState===0 && onScreen.has(v))loadFilm(v);
+  sync()
  }
- function show(i,anchor){
-  const v=movies[i],L=routes[i],previous=movies[selected];
-  if(previous&&previous!==v&&previous.readyState>=2&&!previous.seeking){
-   holdFrame(previous,v.parentElement);
-   holdFrame(map.canvas,panel)
-  }
-  selected=i;currentStep=-1;prepared=-1;
-  names.forEach((button,k)=>{
-   button.setAttribute('aria-pressed',String(i===k));
-   movies[k].removeAttribute('data-hold');
-   movies[k].toggleAttribute('data-chosen',i===k);
-   movies[k].parentElement.hidden=i!==k
-  });
-  title.innerHTML=text(sceneNames[i]);
-  map.set(L);
-  range.max=L.T;range.setAttribute('aria-label',tr(sceneNames[i]));
-  ticks.innerHTML=L.steps.slice(1).map(s=>'<i style="left:'+100*s.t/L.T+'%"></i>').join('');
-  showMode();paint(v.readyState===0?covers[i]/120:anchor);sync()
- }
- function present(){
-  if(!waiting)return;
-  const {i,anchor}=waiting,v=movies[i];
-  if(v.seeking||v.readyState<2||pending.has(v)||Math.abs(levelTime(v)-anchor)>.04)return;
-  waiting=null;
-  show(i,anchor)
- }
- function choose(i){
-  const anchor=startAt(i),v=movies[i];
-  waiting=null;
-  if(i===selected||selected===-1){
-   selectFile(i);jump(v,anchor);show(i,anchor);return
-  }
-  waiting={i,anchor};
-  const previous=movies[selected];
-  previous.setAttribute('data-hold','');
-  previous.pause();
-  prepare(i,anchor);present()
- }
- movies.forEach((v,i)=>{
-  v.loop=false;
+ for(const v of [...movies,recap]){
+  v.loop=v===recap;
   v.addEventListener('loadedmetadata',()=>{
    if(pending.has(v))jump(v,pending.get(v))
   });
-  for(const event of ['seeked','loadeddata','canplay']){
-   v.addEventListener(event,()=>{
-    if(waiting?.i===i)present();
-    if(i===selected&&!v.seeking&&!pending.has(v))paint(levelTime(v))
-   })
-  }
+  for(const event of ['seeked','loadeddata','canplay'])v.addEventListener(event,()=>draw(v));
   v.addEventListener('ended',()=>{
-   if(i===selected&&!waiting&&!drag&&canRun())choose(following())
+   if(v===activeFilm && full && !drag && canRun())choose((selected+1)%movies.length)
   });
-  frame(v,t=>{
-   if(i!==selected||v.seeking||drag||waiting||pending.has(v))return;
-   t=levelTime(v);
-   const end=full?routes[i].T:highlights[i][1];
-   if(t>=end-2.5&&prepared===-1){
-    prepared=following();
-    prepare(prepared,startAt(prepared))
-   }
-   if(!full&&t>=end)choose(following());else paint(t)
-  });
-  names[i].onclick=()=>choose(i)
- });
- buttons.forEach((b,i)=>b.onclick=()=>{
-  full=Boolean(i);
-  choose(selected);
-  if(paused)loadFilm(movies[selected])
- });
+  frame(v,()=>draw(v))
+ }
+ names.forEach((b,i)=>b.onclick=()=>choose(i));
+ buttons.forEach((b,i)=>b.onclick=()=>{full=Boolean(i);choose(selected)});
  range.addEventListener('pointerdown',()=>{drag=true});
  const release=()=>{drag=false};
  for(const e of ['pointerup','pointercancel','blur','change'])range.addEventListener(e,release);
  range.oninput=()=>{
-  full=true;prepared=-1;showMode();
-  const t=Math.min(+range.value,routes[selected].T-.03),v=movies[selected];
-  waiting=null;v.removeAttribute('data-hold');
-  selectFile(selected);loadFilm(v);jump(v,t);paint(t);sync()
+  const t=Math.min(+range.value,routes[selected].T-.03);
+  full=true;
+  choose(selected,t)
  };
  document.addEventListener('portfolio-language',()=>{
   if(selected>=0)range.setAttribute('aria-label',tr(sceneNames[selected]))

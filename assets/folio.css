@@ -239,7 +239,7 @@ main{background:var(--base)}
 
 /* Project V */
 :root{--honey:#ffd77c}
-.puzzle [hidden],.puzzle .films:not(:has(.isometric)) .shot:not(:nth-child(2)){display:none!important}
+.puzzle [hidden],.puzzle .films:not(:has(.isometric)) .shot:not(:last-child){display:none!important}
 .response{min-width:0}
 .blue{--accent:#76bdff;--glow:110,181,255}
 .red{--accent:#ff8876;--glow:255,111,91}
@@ -317,5 +317,3 @@ main{background:var(--base)}
  .stage .project-v{background:linear-gradient(180deg,#1c293f,#0b141f)}
  .stage .project-v video{position:relative;height:58%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 57%,transparent 100%)}
 }
-
-.puzzle .route-fade{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}

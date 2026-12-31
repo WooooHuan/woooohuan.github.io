@@ -8,7 +8,7 @@ const projects={
   feature:'pv-duels',opening:['pv-opening'],
   groups:[
    group('swap','Reading the boss','首領破招','answers','pv-blue','pv-red'),
-   group('puzzles','Puzzle routes','解謎路線','puzzle','pv-puzzle1','pv-puzzle2','pv-puzzle3','pv-puzzle4','pv-puzzle5')
+   group('puzzles','Puzzle routes','解謎路線','puzzle','pv-puzzle1','pv-puzzle2','pv-puzzle3','pv-puzzle4','pv-puzzle5','pv-highlights')
   ]
  },
  capsule:{
@@ -18,7 +18,7 @@ const projects={
   groups:[
    group('modes','Territory, Grab & Survival','搶地、爭奪與生存戰','three','ch-territory','ch-grab-079','ch-survival-080'),
    group('arena','Designing a breakable arena','讓地板改變戰局','wide arena','YT004'),
-   group('bots','Bot movement & combat','AI Bot 走位與交鋒','wide bot','YT100-routes','YT103-routes')
+   group('bots','Bot movement & combat','AI Bot 走位與交鋒','wide bot','ch-bot-skill','ch-bot-flank')
   ]
  },
  treeverse:{
