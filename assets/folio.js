@@ -15,9 +15,10 @@ const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /
 const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600px)').matches || !!navigator.connection?.saveData;
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
- ((key==='pv-highlights'||key==='pv-red') && ext==='mp4'?'?v=23':
+ (key==='pv-highlights' && ext==='mp4'?'?v=24':
+  key==='pv-red' && ext==='mp4'?'?v=23':
   (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
-const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=23':'?v=22');
+const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=24':'?v=22');
 const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'nav');
 const filmURL=v=>{
  const file=v.dataset.film;
