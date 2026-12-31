@@ -81,6 +81,8 @@ main{background:var(--base)}
 .role{max-width:36ch;margin-top:15px;font-size:clamp(15px,1.13vw,18px);line-height:1.6;color:#bcc8d9;text-wrap:balance}
 .role:lang(zh-Hant){letter-spacing:.035em}
 .feature,.shot{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:16/9;background:#070a10;align-self:stretch}
+/* A grid item with only absolute children can shrink to 0 × 0 in WebKit. */
+.shot{width:100%;min-width:0}
 .feature{grid-area:1/1/2/-1;aspect-ratio:auto;min-width:0}
 .feature::after{
  content:'';position:absolute;inset:0;pointer-events:none;
