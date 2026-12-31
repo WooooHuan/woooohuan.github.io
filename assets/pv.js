@@ -21,8 +21,17 @@
   if(!portrait.matches)return;
   const n=t*120;
   // Follow the incoming sword from the right to the middle of the shot.
-  const vaultFrame=n-888;
-  const focus=vaultFrame>=0&&vaultFrame<56 ? 83-31*vaultFrame/56 : 52;
+  const vaultFrame=n-678;
+  const meteor=n-1632;
+  const ease=x=>{const u=Math.min(1,Math.max(0,x));return u*u*(3-2*u)};
+  let focus=52;
+  if(vaultFrame>=0&&vaultFrame<56){
+   focus=phone ? 75-23*ease((vaultFrame-9)/47) : 83-31*vaultFrame/56;
+  }
+  // Pan with the throw, then show the empty space where the jump attack lands.
+  if(meteor>=0 && meteor<518){
+   focus=69+4*ease((meteor-24)/65)-43*ease((meteor-155)/60)+22*ease((meteor-232)/120);
+  }
   opener.style.setProperty('--focus',focus+'%');
  }
  function refresh(){compose(opener.currentTime)}
