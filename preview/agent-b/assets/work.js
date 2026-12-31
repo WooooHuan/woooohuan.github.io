@@ -18,7 +18,7 @@ const projects={
   groups:[
    group('modes','Territory, Grab & Survival','搶地、爭奪與生存戰','three','ch-territory','ch-grab-079','ch-survival-080'),
    group('arena','Designing a breakable arena','讓地板改變戰局','wide arena','YT004'),
-   group('bots','Bot routes & first contact','AI Bot 分路與交鋒','wide bot','YT100-routes','YT103-routes')
+   group('bots','Bot movement & combat','AI Bot 走位與交鋒','wide bot','YT100-routes','YT103-routes')
   ]
  },
  treeverse:{

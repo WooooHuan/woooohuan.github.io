@@ -11,7 +11,36 @@ const text=(source,zh)=>{
 };
 const languages=`<div class="langs" role="group" aria-label="Language"><button data-lang="en">EN</button><button data-lang="zh" lang="zh-Hant">繁中</button></div>`;
 const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /  技術美術  /  程式');
-const clip=(k,hero=false)=>`<video data-film="${k}" poster="assets/media/${k}.webp" muted ${hero?'':'loop'} playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>`;
+// Keep a stable source on rotation, so a playing clip never restarts.
+const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600px)').matches || !!navigator.connection?.saveData;
+const mediaRoot='assets/media/';
+const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
+ (key.endsWith('-routes')?'?v=16':'');
+const coverURL=k=>mediaURL(k,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'');
+const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'');
+const filmURL=v=>{
+ const file=v.dataset.film;
+ if(v.dataset.pick)return mediaURL('pick-'+v.dataset.pick,'mp4','compact');
+ return mediaURL(file,'mp4',phone&&phoneMedia.videos.includes(file)?'compact':'')
+};
+function cover(v){
+ if(v.hasAttribute('poster'))return;
+ v.poster=coverURL(v.dataset.film);
+ v.dispatchEvent(new Event('cover-ready'))
+}
+function stillFor(v,img){
+ const update=()=>{if(v.hasAttribute('poster'))img.src=v.poster};
+ if(v.hasAttribute('poster'))update();else v.addEventListener('cover-ready',update,{once:true})
+}
+const artwork=new IntersectionObserver(entries=>{
+ for(const {target,isIntersecting} of entries){
+  if(!isIntersecting)continue;
+  artwork.unobserve(target);
+  if(target.tagName==='VIDEO')cover(target);
+  else target.src=target.dataset.cover
+ }
+},{rootMargin:'220px 0px'});
+const clip=(k,hero=false)=>`<video data-film="${k}" muted ${hero?'':'loop'} playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>`;
 const shots=reel.flatMap((key,slot)=>{
  const p=projects[key],sequence=p.opening||[p.feature];
  return sequence.map((file,part)=>({key,slot,file,part,total:sequence.length}))
@@ -27,7 +56,7 @@ $('#top').innerHTML=`
   <a class="now" href="#project-v"><strong>Project V</strong></a>
   <div class="strip">${reel.map((key,i)=>{
    const p=projects[key];
-   return `<button data-scene="${i}" aria-label="${p.name}" aria-pressed="${i===0}"><img src="assets/media/${p.opening?.[0]||p.feature}.webp" alt=""><i></i></button>`
+   return `<button data-scene="${i}" aria-label="${p.name}" aria-pressed="${i===0}"><img data-cover="${thumbURL(p.opening?.[0]||p.feature)}" fetchpriority="low" alt=""><i></i></button>`
   }).join('')}</div>
  </div>`;
 $('#work').innerHTML=`<div class="wrap dock"><a class="brand" href="#top">Woo</a>
@@ -81,7 +110,7 @@ for(const block of all('.wide .shot')){
   }
  }
  function kick(){if(!queued)paint()}
- still.onload=kick;still.src=video.poster;
+ still.onload=kick;stillFor(video,still);
  narrow.addEventListener('change',kick);video.addEventListener('playing',kick);
 }
 
@@ -150,7 +179,8 @@ function loadFilm(v){
   const k=v.dataset.film;
   v.muted=true;
   v.defaultPlaybackRate=speed[k]||1;
-  v.src='assets/media/'+k+'.mp4';
+  cover(v);
+  v.src=filmURL(v);
   v.playbackRate=v.defaultPlaybackRate
  }
 }
@@ -165,7 +195,7 @@ function projectProgress(shot,progress){
  const first=current-shot.part;
  let elapsed=0,total=0;
  for(let i=0;i<shot.total;i++){
-  const duration=heroMovies[first+i].duration;
+  const duration=heroMovies[first+i].duration || phoneMedia.lengths[shots[first+i].file];
   if(!Number.isFinite(duration)||duration<=0)return (shot.part+progress)/shot.total;
   if(i<shot.part)elapsed+=duration;
   if(i===shot.part)elapsed+=duration*progress;
@@ -173,44 +203,75 @@ function projectProgress(shot,progress){
  }
  return elapsed/total
 }
+// Only the next film is eligible, including the final-to-first transition.
+const advanceSeconds=2;
+let queuedFilm=null;
+function warmNext(){
+ const next=heroMovies[(current+1)%heroMovies.length];
+ if(next===queuedFilm)return;
+ queuedFilm=next;
+ next.preload='auto';
+ loadFilm(next);
+ if(next.readyState>=1 && (next.ended||next.currentTime>0))next.currentTime=0
+}
+function clearWarmup(){
+ if(queuedFilm)queuedFilm.preload='none';
+ queuedFilm=null
+}
 function tick(now){
  anim=0;
  const film=heroMovies[current];
  if(!canRun()||!onScreen.has(film))return;
  const shot=shots[current];
  let progress=0;
- if(film.error||film.paused){
+ if(film.ended)progress=1;
+ else if(film.error||film.paused){
   fallback+=Math.min(100,now-mark);
   progress=fallback/7000
  }else if(Number.isFinite(film.duration)&&film.duration>0)progress=film.currentTime/film.duration;
  mark=now;
  tabs[shot.slot].style.setProperty('--time',projectProgress(shot,progress));
+ if((Number.isFinite(film.duration) && film.duration-film.currentTime<=advanceSeconds) ||
+    (fallback>0 && progress>=1-advanceSeconds/7))warmNext();
  if(progress>=1||film.ended){change(current+1);return}
  anim=requestAnimationFrame(tick)
 }
 function sync(){
  const ok=canRun();
  const active=heroMovies[current];
+ if(!ok||!onScreen.has(active))clearWarmup();
+ if(onScreen.has(active))cover(active);
  for(const v of videos)run(v,ok&&onScreen.has(v)&&!v.hasAttribute('data-hold')&&!v.closest('[hidden]')&&(!v.closest('.puzzle')||v.hasAttribute('data-chosen'))&&(!v.closest('.stage')||v===active));
  if(ok&&onScreen.has(active)){
-  if(shots[current].part+1<shots[current].total){
-   const next=heroMovies[current+1];
-   next.preload='auto';
-   loadFilm(next);
-   if(next.readyState>=1&&next.currentTime>0)next.currentTime=0
-  }
   if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
  }
 }
+// Scrolling past a chapter should not start a download for every passing row.
+const delays=new WeakMap();
+let lastScroll=-Infinity;
+addEventListener('scroll',()=>{lastScroll=performance.now()},{passive:true});
 const observer=new IntersectionObserver(entries=>{
  for(const e of entries){
   const members=e.target.tagName==='VIDEO'?[e.target]:all('video',e.target);
-  for(const v of members)if(e.isIntersecting)onScreen.add(v);else onScreen.delete(v)
+  clearTimeout(delays.get(e.target));
+  const enter=()=>{for(const v of members)onScreen.add(v)};
+  if(!e.isIntersecting || (phone && e.intersectionRatio<.18)){
+   for(const v of members)onScreen.delete(v)
+  }
+  else if(phone&&performance.now()-lastScroll<120&&!e.target.closest('.stage')){
+   delays.set(e.target,setTimeout(()=>{enter();sync()},100))
+  }else enter()
  }
  sync()
-},{rootMargin:'12px 0px'});
+},phone?{rootMargin:'-78px 0px 0px',threshold:.18}:{rootMargin:'12px 0px'});
 // Keep the shared clock running when only the stacked map is visible.
-for(const v of videos)observer.observe(v.closest('.wide .shot,.puzzle .films,.answers .films')||v);
+function watchFilms(){
+ for(const v of videos){
+  observer.observe(v.closest('.wide .shot,.puzzle .films,.answers .films')||v);
+  if(!v.closest('.stage'))artwork.observe(v)
+ }
+ for(const img of all('img[data-cover]'))artwork.observe(img)
+}
 function change(i){
  const previous=shots[current];
  current=(i+shots.length)%shots.length;fallback=0;
@@ -224,6 +285,7 @@ function change(i){
   tab.style.setProperty('--time',slot===j?(paused?1:projectProgress(shots[current],0)):0)
  });
  const v=heroMovies[current];
+ if(queuedFilm===v)queuedFilm=null;else clearWarmup();
  if(v.readyState>=1&&v.currentTime>0)v.currentTime=0;
  sync()
 }
@@ -287,4 +349,14 @@ function position(force=false){
 addEventListener('scroll',()=>position(),{passive:true});
 new ResizeObserver(()=>position(true)).observe(nav);
 translate();selectProject(Math.max(0,reel.indexOf(params.get('project'))));position(true);
-if(location.hash)requestAnimationFrame(()=>document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({behavior:'instant'}));
+// Deep links must settle before observing the top reel or assigning any posters.
+if(location.hash){
+ addEventListener('DOMContentLoaded',()=>{
+  const id=location.hash.slice(1);
+  document.getElementById(id)?.scrollIntoView({behavior:'instant'});
+  watchFilms()
+ },{once:true})
+}else{
+ watchFilms();
+ cover(heroMovies[current])
+}
