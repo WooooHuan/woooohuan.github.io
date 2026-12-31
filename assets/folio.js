@@ -100,19 +100,30 @@ function guardFirstFrame(v){
  let shown=false;
  function reveal(){
   if(shown||v.paused||v.readyState<2||v.seeking||v.error)return;
+  // WebKit can notify frame zero on re-entry before painting the video.
+  if(v.currentTime<.06)return;
   shown=true;
+  // Keep a fallback behind the video if its surface is recycled during a swipe.
+  if(preview && !v.closest('.stage')){
+   const position=v.closest('.wide')?'left center':'center';
+   v.style.background=position+' / cover no-repeat url(data:image/webp;base64,'+preview+')';
+  }
   still.classList.add('revealed');
   v.removeEventListener('playing',start);
   v.removeEventListener('timeupdate',fallback)
  }
  function start(){
   if(v.requestVideoFrameCallback){
-   v.requestVideoFrameCallback(()=>requestAnimationFrame(reveal))
+   v.requestVideoFrameCallback(function next(){
+    if(shown||v.paused||v.error)return;
+    if(v.currentTime<.06)v.requestVideoFrameCallback(next);
+    else requestAnimationFrame(reveal)
+   })
   }else requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
  // Some mobile engines suppress frame callbacks for covered videos.
  function fallback(){
-  if(!v.paused&&v.readyState>=2&&v.currentTime>.05)
+  if(!v.paused&&v.readyState>=2&&v.currentTime>=.06)
    requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
  v.addEventListener('playing',start);
