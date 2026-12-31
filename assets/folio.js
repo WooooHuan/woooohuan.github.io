@@ -38,7 +38,7 @@ const artwork=new IntersectionObserver(entries=>{
   if(target.tagName==='VIDEO')cover(target);
   else target.src=target.dataset.cover
  }
-},{rootMargin:'220px 0px'});
+},{rootMargin:phone?'520px 0px':'220px 0px'});
 const clip=(k,hero=false)=>`<video data-film="${k}" muted ${hero?'':'loop'} playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>`;
 const shots=reel.flatMap((key,slot)=>{
  const p=projects[key],sequence=p.opening||[p.feature];
@@ -84,6 +84,41 @@ $('#profile').innerHTML=`<div>
   <div><small>2014 — 2022</small><h3>${text('Rayark','雷亞遊戲')}</h3><p>Implosion · Soul of Eden</p></div>
  </div>
  <div class="endbar"><a href="#top">${text('Back to top','回到頂部')}</a><button id="pause-all"></button></div>`;
+// WebKit can clear the native poster as soon as play() starts loading.
+// Keep a separate still in front until a frame reaches the compositor.
+function guardFirstFrame(v){
+ const still=new Image();
+ still.className='film-still';
+ still.alt='';
+ still.setAttribute('aria-hidden','true');
+ const preview=phoneMedia.stills?.[v.dataset.film];
+ if(preview)still.src='data:image/webp;base64,'+preview;
+ v.after(still);
+ const poster=new Image();
+ poster.onload=()=>{if(!shown)still.src=poster.src};
+ stillFor(v,poster);
+ let shown=false;
+ function reveal(){
+  if(shown||v.paused||v.readyState<2||v.seeking||v.error)return;
+  shown=true;
+  still.classList.add('revealed');
+  v.removeEventListener('playing',start);
+  v.removeEventListener('timeupdate',fallback)
+ }
+ function start(){
+  if(v.requestVideoFrameCallback){
+   v.requestVideoFrameCallback(()=>requestAnimationFrame(reveal))
+  }else requestAnimationFrame(()=>requestAnimationFrame(reveal))
+ }
+ // Some mobile engines suppress frame callbacks for covered videos.
+ function fallback(){
+  if(!v.paused&&v.readyState>=2&&v.currentTime>.05)
+   requestAnimationFrame(()=>requestAnimationFrame(reveal))
+ }
+ v.addEventListener('playing',start);
+ v.addEventListener('timeupdate',fallback);
+}
+all('video').forEach(guardFirstFrame);
 // Preserve both halves of the original split-screen recordings on narrow displays.
 // One video clock drives both the source and the right-hand crop.
 const narrow=matchMedia('(max-width:720px)');
@@ -95,13 +130,16 @@ for(const block of all('.wide .shot')){
  panel.width=map?842:960;panel.height=map?640:536;
  panel.setAttribute('aria-hidden','true');block.append(panel);
  const context=panel.getContext('2d',{alpha:false});
- const still=new Image();
+ const still=$('.film-still',block);
  let queued=false;
  function paint(){
   queued=false;
   if(!narrow.matches)return;
   const source=video.readyState>=2?video:still;
-  if(source===video||still.naturalWidth)context.drawImage(source,cut,0,panel.width,panel.height,0,0,panel.width,panel.height);
+  const w=source===video?video.videoWidth:still.naturalWidth;
+  const h=source===video?video.videoHeight:still.naturalHeight;
+  const edge=w*cut/(cut+panel.width);
+  if(w&&h)context.drawImage(source,edge,0,w-edge,h,0,0,panel.width,panel.height);
   if(!video.paused&&!queued){
    queued=true;
    if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(paint);
@@ -109,7 +147,8 @@ for(const block of all('.wide .shot')){
   }
  }
  function kick(){if(!queued)paint()}
- still.onload=kick;stillFor(video,still);
+ still.addEventListener('load',kick);
+ if(still.complete)kick();
  narrow.addEventListener('change',kick);video.addEventListener('playing',kick);
 }
 

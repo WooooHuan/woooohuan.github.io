@@ -20,10 +20,10 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 .slide.live{opacity:1;z-index:1}
 .slide.coring.live{transition-duration:.13s}
 .slide.pullback{background:linear-gradient(180deg,#202d40,#0d1523)}
-.slide.pullback video{opacity:0}
+.slide.pullback :is(video,.film-still){opacity:0}
 .matches{position:absolute;inset:0;height:100%;width:100%;mask-image:linear-gradient(to bottom,transparent var(--a),black calc(var(--a) + var(--feather)),black calc(var(--b) - var(--feather)),transparent var(--b))}
 .stage.cut .slide{transition:none}
-.slide video{object-position:53% 50%}
+.slide :is(video,.film-still){object-position:53% 50%}
 .stage:after{content:'';z-index:2;background:linear-gradient(90deg,rgba(7,14,25,.8),rgba(9,16,31,.44) 29%,rgba(8,12,23,.04) 74%),linear-gradient(0deg,#090f1cf7,rgba(7,13,24,.52) 19%,transparent 52%,transparent 73%,#081021aa),#23396812}
 .topline,.stamp,.langs,.bottom,.strip,.dock,.links,.utils,.endbar{display:flex;align-items:center}
 .topline,.bottom{justify-content:space-between}
@@ -89,12 +89,14 @@ main{background:var(--base)}
  background:linear-gradient(90deg,#070c14f5,#070c14e8 12%,#070c14d3 23%,#070c14b5 30%,#070c147e 36%,#070c142e 45%,#070c140a 52%,transparent 60%)
 }
 @media(min-width:721px){
- #project-v .feature video{object-position:50% 53%}
- #treeverse .feature video{object-position:50% 40%}
- #eden .feature video{object-position:50% 44%}
- #implosion .feature video{object-position:50% 42%}
+ #project-v .feature :is(video,.film-still){object-position:50% 53%}
+ #treeverse .feature :is(video,.film-still){object-position:50% 40%}
+ #eden .feature :is(video,.film-still){object-position:50% 44%}
+ #implosion .feature :is(video,.film-still){object-position:50% 42%}
 }
-.feature video,.shot video{position:absolute;inset:0}
+.feature video,.shot video,.film-still{position:absolute;inset:0}
+.film-still{pointer-events:none;transition:opacity .12s ease-out}
+.film-still.revealed{opacity:0}
 .compact .credit{padding:0;display:grid;grid-template-columns:1fr auto;align-items:end;justify-content:space-between}
 .compact .credit .tiny{grid-column:1/-1}
 .compact .role{text-align:right;max-width:none}
@@ -133,7 +135,7 @@ main{background:var(--base)}
  #prototypes>:not(.solo){flex:0 0 100%;min-width:0}
  #prototypes .solo{flex:var(--aspect) 1 0%;min-width:0}
 }
-.cinema .shot:nth-child(3) video{transform:scale(1.025)}
+.cinema .shot:nth-child(3) :is(video,.film-still){transform:scale(1.025)}
 #profile{margin-top:clamp(70px,8vw,140px);border-top:1px solid var(--line);padding:var(--space) 0 40px;display:grid;gap:60px 40px;grid-template-columns:1fr 1fr}
 #profile h2{font-size:clamp(50px,5.6vw,94px);font-weight:550;letter-spacing:-.06em;margin:12px 0}
 .email{display:inline-block;margin-top:24px;color:var(--frost);border-bottom:1px solid var(--line)}
@@ -165,8 +167,8 @@ main{background:var(--base)}
  .wrap,main .wrap,.dock,#profile{width:90%}
  #top{grid-template-rows:66px 1fr auto}
  .stage:after{background:linear-gradient(0deg,#090e1bf7,#080f1ca8 26%,#080f1c2b 70%,#081224c7),linear-gradient(90deg,#06102982,transparent)}
- .stage .eden video{object-position:51% center}
- .stage .treeverse video{object-position:55% center}
+ .stage .eden :is(video,.film-still){object-position:51% center}
+ .stage .treeverse :is(video,.film-still){object-position:55% center}
  .stamp{font-size:10px;letter-spacing:.115em}
  .langs{font-size:12px}
  .identity{align-items:center;padding:40px 0 12px}
@@ -209,7 +211,8 @@ main{background:var(--base)}
  .arena .shot,.bot .shot{aspect-ratio:auto}
  .wide video{position:static;aspect-ratio:var(--ratio);object-fit:cover;height:auto}
  .wide .shot{--ratio:16/9}
- .wide .shot video{width:100%;object-position:left center}
+ .wide .shot :is(video,.film-still){width:100%;object-position:left center}
+ .wide .shot .film-still{grid-area:1/1/2/2}
  .wide canvas{display:block;width:100%;height:auto;}
  .arena .shot{--ratio:960/536}
  .bot .shot{--ratio:1138/640}
@@ -303,7 +306,7 @@ main{background:var(--base)}
  .level-picks button{aspect-ratio:1.25}
  .level-picks span{clip-path:inset(50%);width:1px;height:1px;white-space:nowrap;padding:0}
  .level-picks button:after{background:none}
- .stage .project-v video{object-position:50% 50%}
+ .stage .project-v :is(video,.film-still){object-position:50% 50%}
 }
 @media(max-width:400px){
  .route-head{gap:6px}
@@ -315,7 +318,8 @@ main{background:var(--base)}
 @media(prefers-reduced-motion:reduce){.level-picks button:hover img{transform:none}}
 @media(max-aspect-ratio:4/5){
  .stage .implosion{background:linear-gradient(#1c293f,#0b141f)}
- .stage .implosion video{height:54%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 58%,transparent 100%)}
+ .stage .implosion :is(video,.film-still){height:54%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 58%,transparent 100%)}
  .stage .project-v{background:linear-gradient(180deg,#1c293f,#0b141f)}
- .stage .project-v video{position:relative;height:58%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 57%,transparent 100%)}
+ .stage .project-v video{position:relative}
+ .stage .project-v :is(video,.film-still){height:58%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 57%,transparent 100%)}
 }
