@@ -18,7 +18,8 @@ const hasPortrait=k=>k==='pv-opening'||k==='implosion-home';
 const portraitFilm=k=>tallScreen.matches&&hasPortrait(k);
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
- ((key==='pv-opening'||folder==='portrait')&&ext==='mp4'?'?v=37':
+ (key==='pv-opening'&&ext==='mp4'?'?v=38':
+  folder==='portrait'&&ext==='mp4'?'?v=37':
   key==='pv-highlights' && ext==='mp4'?'?v=24':
   key==='pv-red' && ext==='mp4'?'?v=27':
   key==='cj-shot' && ext==='mp4'?'?v=32':
