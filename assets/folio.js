@@ -240,13 +240,67 @@ function frameMatches(video){
 frameMatches($('.stage [data-film=eden-reel]'));
 const tabs=all('[data-scene]'),slides=all('.slide'),heroMovies=slides.map(el=>$('video',el));
 const videos=all('video'),onScreen=new Set();
-// Reframe the ice cave and the heavy strike at the two camera cuts on phones.
-const battleReel=$('.stage .implosion video');
-battleReel.requestVideoFrameCallback?.(function frame(_, {mediaTime}){
- const tick=Math.round(mediaTime*30);
- const focus=tick>=271&&tick<358?'35%':tick>=358&&tick<407?'79%':'52%';
- if(battleReel.style.getPropertyValue('--focus')!==focus)battleReel.style.setProperty('--focus',focus);
- battleReel.requestVideoFrameCallback(frame)
+// Source-space centres for the 16:9 reels. Keep the still and video aligned
+// on rotation, first paint, seeks and return visits, using one video decoder.
+const tallScreen=matchMedia('(max-aspect-ratio:4/5)');
+function pan(t,from,to){
+ const u=Math.max(0,Math.min(1,(t-from)/(to-from)));
+ return u*u*(3-2*u)
+}
+function framePortrait(video,centreAt){
+ const slide=video.parentElement;
+ let visible=0,queued=false,last='';
+ function update(t){
+  if(!visible)return;
+  // object-position is a percentage of the cropped width, not the source.
+  const x=(centreAt(t)-50*visible)/(1-visible);
+  const focus=Math.max(0,Math.min(100,x)).toFixed(2)+'%';
+  if(last!==focus){
+   slide.style.setProperty('--focus',focus);
+   last=focus
+  }
+ }
+ function schedule(){
+  if(queued||!visible||video.paused||video.ended)return;
+  queued=true;
+  function advance(_,frame){
+   queued=false;
+   if(!video.seeking)update(frame?.mediaTime??video.currentTime);
+   schedule()
+  }
+  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(advance);
+  else requestAnimationFrame(advance)
+ }
+ function syncFrame(){
+  update(video.currentTime);
+  schedule()
+ }
+ function resize(){
+  if(!tallScreen.matches||!slide.clientHeight){
+   visible=0;last='';slide.style.removeProperty('--focus');
+   return
+  }
+  visible=Math.min(.99,slide.clientWidth/slide.clientHeight*9/16);
+  syncFrame()
+ }
+ new ResizeObserver(resize).observe(slide);
+ tallScreen.addEventListener('change',resize);
+ for(const event of ['playing','seeked','loadedmetadata','emptied'])video.addEventListener(event,syncFrame);
+ resize()
+}
+// The CG and gameplay share a timeline with edit points on a 30 Hz grid.
+framePortrait($('.stage .implosion video'),t=>{
+ const n=Math.round(t*30);
+ if(n<160)return 51;
+ if(n<221)return 55+6*pan(t,6.50,7.12);
+ if(n<271)return 51;
+ // Track the ice cave firefight, then cut to the point of impact.
+ if(n<358)return 39+5*pan(t,9.30,9.68)-8*pan(t,9.78,10.25)+7*pan(t,10.72,11.37);
+ if(n<407)return 81;
+ if(n<448)return 61-18*pan(t,14.18,14.57);
+ if(n<469)return 47;
+ if(n<519)return 46+5*pan(t,16.35,17.05);
+ return 71+7*pan(t,17.85,18.55)-25*pan(t,18.69,19.01)
 });
 let current=0,anim=0,mark=0,fallback=0;
 const canRun=()=>!document.hidden&&!paused;

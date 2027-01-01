@@ -13,30 +13,24 @@
   v.addEventListener('seeked',()=>{if(!v.paused)kick()});
   if(!v.paused)kick()
  };
- // Keep the action clear of the name on tall screens with a single decoder.
- const opener=$('.stage .project-v video');
- const portrait=matchMedia('(max-aspect-ratio:4/5)');
- function compose(t){
-  if(!portrait.matches)return;
-  const n=t*120;
-  // Follow the incoming sword from the right to the middle of the shot.
-  const vaultFrame=n-678;
-  const meteor=n-1632;
-  const ease=x=>{const u=Math.min(1,Math.max(0,x));return u*u*(3-2*u)};
-  let focus=52;
-  if(vaultFrame>=0&&vaultFrame<56){
-   focus=phone ? 75-23*ease((vaultFrame-9)/47) : 83-31*vaultFrame/56;
-  }
-  // Pan with the throw, then show the empty space where the jump attack lands.
-  if(meteor>=0 && meteor<518){
-   focus=69+4*ease((meteor-24)/65)-43*ease((meteor-155)/60)+22*ease((meteor-232)/120);
-  }
-  opener.style.setProperty('--focus',focus+'%');
- }
- function refresh(){compose(opener.currentTime)}
- portrait.addEventListener('change',refresh);
- opener.addEventListener('seeked',refresh);
- frame(opener,compose);
+ // Source edit points use a 120 Hz clock, including the 60 fps phone cut.
+ framePortrait($('.stage .project-v video'),t=>{
+  const n=Math.round(t*120);
+  if(n<384)return 40;
+  if(n<678)return 54-4.5*pan(n,458,616);
+  // Vault. Let the incoming sword enter from the right, then follow the dodge.
+  if(n<998)return phone?61.6-11.6*pan(n,690,738):71-21*pan(n,686,738);
+  if(n<1214)return 58+2*pan(n,1080,1140)-4*pan(n,1140,1204);
+  // Grab. Follow the exchange and the charged strike through the boss.
+  if(n<1632)return 57.5-4*pan(n,1238,1300)-8*pan(n,1300,1340)
+    -4*pan(n,1380,1470)+15*pan(n,1554,1634);
+  // Meteor. Catch the throw, the teleport and the missed jump slash.
+  if(n<2150)return (phone?61:59.5)+3*pan(n,1668,1730)
+    -(phone?24.5:25)*pan(n,1786,1820)+6*pan(n,1870,1952)+4.5*pan(n,2010,2076);
+  // The island switch, then the dissolve between the lake and the lanterns.
+  if(n<2598)return 41+9*pan(n,2190,2236)+6*pan(n,2430,2510)-6*pan(n,2510,2586);
+  return 55-11*pan(n,2754,2826)-7*pan(n,2826,3050)
+ });
  const answers=$('#set-swap .films');
  const pair=all('video',answers);
  const cues=[

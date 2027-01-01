@@ -327,10 +327,11 @@ main{background:var(--base)}
  .route-mode{font-size:12px;gap:11px}
 }
 @media(prefers-reduced-motion:reduce){.level-picks button:hover img{transform:none}}
+/* Keep the same title position between portrait slides, below the action. */
 @media(max-aspect-ratio:4/5){
- .stage .implosion{background:linear-gradient(#1c293f,#0b141f)}
- .stage .implosion :is(video,.film-still){height:54%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 58%,transparent 100%)}
- .stage .project-v{background:linear-gradient(180deg,#1c293f,#0b141f)}
- .stage .project-v video{position:relative}
- .stage .project-v :is(video,.film-still){height:58%;object-position:var(--focus,52%) center;mask-image:linear-gradient(black 57%,transparent 100%)}
+ .stage:after{background:linear-gradient(0deg,#090e1bf2,#080f1ca8 23%,#080f1c16 48%,#080f1c09 75%,#081224c7),linear-gradient(90deg,#06102940,transparent 86%)}
+ .stage :is(.project-v,.implosion) :is(video,.film-still){object-position:var(--focus,50%) center}
+ .identity{align-items:end;padding-block:12px clamp(20px,3svh,42px)}
+ .identity h1{font-size:clamp(60px,min(22vw,9svh),128px)}
+ .identity p{margin-top:.75em}
 }
