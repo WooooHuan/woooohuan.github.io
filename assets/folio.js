@@ -17,6 +17,7 @@ const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
  (key==='pv-highlights' && ext==='mp4'?'?v=24':
   key==='pv-red' && ext==='mp4'?'?v=27':
+  key==='cj-shot' && ext==='mp4'?'?v=31':
   (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
 const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=24':'?v=22');
 const thumbURL=k=>{
