@@ -202,7 +202,16 @@
   v.addEventListener('ended',()=>{
    if(v===activeFilm && full && !drag && canRun())choose((selected+1)%movies.length)
   });
-  frame(v,()=>draw(v))
+  // Redrawing the route and slider on every display refresh can stall
+  // high-frame-rate video. Sample the overlay only, using the media clock.
+  // Seek and chapter changes still repaint immediately.
+  let lastTick=-1;
+  frame(v,t=>{
+   const tick=Math.floor(t*30);
+   if(lastTick===tick)return;
+   lastTick=tick;
+   draw(v)
+  })
  }
  names.forEach((b,i)=>b.onclick=()=>choose(i));
  buttons.forEach((b,i)=>b.onclick=()=>{full=Boolean(i);choose(selected)});
