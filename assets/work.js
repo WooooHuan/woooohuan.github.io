@@ -17,7 +17,7 @@ const projects={
   feature:'YT322-teaser',opening:['capsule-home'],
   groups:[
    group('modes','Territory, Grab & Survival','搶地、爭奪與生存戰','three','ch-territory','ch-grab-079','ch-survival-080'),
-   group('counters','Projectile reflection & knockback','投射物反彈與擊退','pair','ch-reflect','ch-knockback'),
+   group('counters','Special Mechanics','遊戲特殊機制','pair','ch-reflect','ch-knockback'),
    group('bots','Bot movement & combat','AI Bot 走位與交鋒','wide bot','ch-bot-skill','ch-bot-flank')
   ]
  },
