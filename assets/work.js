@@ -33,7 +33,7 @@ const projects={
  },
  coring:{
   name:'Coring',studio:'Kindcore Games',
-  role:copy('Technical art & shaders','技術美術、Shader'),
+  role:copy('Technical Artist','技術美術'),
   feature:'coring-teaser',
   groups:[
    group('effects','Lens effects & area reveals','鏡頭特效與範圍顯示','pair','lens-172','YT141-reveals'),
