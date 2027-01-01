@@ -30,7 +30,8 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 .slide.pullback{background:linear-gradient(180deg,#202d40,#0d1523)}
 .slide.pullback :is(video,.film-still){opacity:0}
 .matches{position:absolute;inset:0;height:100%;width:100%;mask-image:linear-gradient(to bottom,transparent var(--a),black calc(var(--a) + var(--feather)),black calc(var(--b) - var(--feather)),transparent var(--b))}
-.stage.cut .slide{transition:none}
+.stage.cut .slide.live{transition-duration:.14s}
+.stage .film-still:not(.revealed){transition:none}
 .slide :is(video,.film-still){object-position:53% 50%}
 .topline,.stamp,.langs,.bottom,.strip,.dock,.links,.utils,.endbar{display:flex;align-items:center}
 .topline,.bottom{justify-content:space-between}
@@ -330,7 +331,7 @@ main{background:var(--base)}
 /* Keep the same title position between portrait slides, below the action. */
 @media(max-aspect-ratio:4/5){
  .stage:after{background:linear-gradient(0deg,#090e1bf2,#080f1ca8 23%,#080f1c16 48%,#080f1c09 75%,#081224c7),linear-gradient(90deg,#06102940,transparent 86%)}
- .stage :is(.project-v,.implosion) :is(video,.film-still){object-position:var(--focus,50%) center}
+ .stage :is(.project-v,.implosion) :is(video,.film-still){object-position:center}
  .identity{align-items:end;padding-block:12px clamp(20px,3svh,42px)}
  .identity h1{font-size:clamp(60px,min(22vw,9svh),128px)}
  .identity p{margin-top:.75em}

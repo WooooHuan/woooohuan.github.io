@@ -13,24 +13,6 @@
   v.addEventListener('seeked',()=>{if(!v.paused)kick()});
   if(!v.paused)kick()
  };
- // Source edit points use a 120 Hz clock, including the 60 fps phone cut.
- framePortrait($('.stage .project-v video'),t=>{
-  const n=Math.round(t*120);
-  if(n<384)return 40;
-  if(n<678)return 54-4.5*pan(n,458,616);
-  // Vault. Let the incoming sword enter from the right, then follow the dodge.
-  if(n<998)return phone?61.6-11.6*pan(n,690,738):71-21*pan(n,686,738);
-  if(n<1214)return 58+2*pan(n,1080,1140)-4*pan(n,1140,1204);
-  // Grab. Follow the exchange and the charged strike through the boss.
-  if(n<1632)return 57.5-4*pan(n,1238,1300)-8*pan(n,1300,1340)
-    -4*pan(n,1380,1470)+15*pan(n,1554,1634);
-  // Meteor. Catch the throw, the teleport and the missed jump slash.
-  if(n<2150)return (phone?61:59.5)+3*pan(n,1668,1730)
-    -(phone?24.5:25)*pan(n,1786,1820)+6*pan(n,1870,1952)+4.5*pan(n,2010,2076);
-  // The island switch, then the dissolve between the lake and the lanterns.
-  if(n<2598)return 41+9*pan(n,2190,2236)+6*pan(n,2430,2510)-6*pan(n,2510,2586);
-  return 55-11*pan(n,2754,2826)-7*pan(n,2826,3050)
- });
  const answers=$('#set-swap .films');
  const pair=all('video',answers);
  const cues=[

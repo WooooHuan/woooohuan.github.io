@@ -11,15 +11,20 @@ const text=(source,zh)=>{
 };
 const languages=`<div class="langs" role="group" aria-label="Language"><button data-lang="en">EN</button><button data-lang="zh" lang="zh-Hant">繁中</button></div>`;
 const role=text('Game Design  /  Technical Art  /  Programming','遊戲設計  /  技術美術  /  程式');
-// Keep a stable source on rotation, so a playing clip never restarts.
+// Keep the device quality tier stable on rotation. Only two openings have alternate edits.
 const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600px)').matches || !!navigator.connection?.saveData;
+const tallScreen=matchMedia('(max-aspect-ratio:4/5)');
+const hasPortrait=k=>k==='pv-opening'||k==='implosion-home';
+const portraitFilm=k=>tallScreen.matches&&hasPortrait(k);
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
- (key==='pv-highlights' && ext==='mp4'?'?v=24':
+ ((key==='pv-opening'||folder==='portrait')&&ext==='mp4'?'?v=37':
+  key==='pv-highlights' && ext==='mp4'?'?v=24':
   key==='pv-red' && ext==='mp4'?'?v=27':
   key==='cj-shot' && ext==='mp4'?'?v=32':
   (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
-const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=24':'?v=22');
+const coverURL=(k,entry=k)=>mediaURL(entry,'webp',portraitFilm(k)?'portrait':phone&&phoneMedia.posters.includes(k)?'compact':'')+
+ (k==='pv-opening'||portraitFilm(k)?'?v=37':k==='pv-highlights'?'?v=24':'?v=22');
 const thumbURL=k=>{
  const strip=!k.startsWith('pv-puzzle');
  const small=strip && Math.min(innerWidth*.868,1650)*.7/6*devicePixelRatio<=240;
@@ -27,7 +32,7 @@ const thumbURL=k=>{
 };
 const filmURL=v=>{
  const file=v.dataset.film;
- return mediaURL(file,'mp4',phone&&phoneMedia.videos.includes(file)?'compact':'')
+ return mediaURL(file,'mp4',portraitFilm(file)?'portrait':phone&&phoneMedia.videos.includes(file)?'compact':'')
 };
 function cover(v){
  if(v.hasAttribute('poster'))return;
@@ -107,7 +112,8 @@ function guardFirstFrame(v){
  const poster=new Image();
  poster.onload=()=>{if(!shown && poster.src===v.poster)still.src=poster.src};
  function updateCover(){
-  const next=phoneMedia.stills[v.dataset.entry||v.dataset.film];
+  const key=v.dataset.entry||v.dataset.film;
+  const next=phoneMedia.stills[portraitFilm(key)?'portrait/'+key:key];
   if(next && next!==preview){
    preview=next;
    still.src='data:image/webp;base64,'+preview;
@@ -117,9 +123,11 @@ function guardFirstFrame(v){
  v.addEventListener('cover-ready',updateCover);
  updateCover();
  function reveal(){
-  if(shown||v.paused||v.readyState<2||v.seeking||v.error)return;
+  if(shown||v.readyState<2||v.seeking||v.error||v._turnTime!=null)return;
+  const turn=$('.turn',v.parentElement);
+  if(v.paused&&!turn)return;
   // WebKit can notify frame zero on re-entry before painting the video.
-  if(v.currentTime<minimumTime)return;
+  if(v.currentTime<minimumTime&&!turn)return;
   shown=true;
   v.removeEventListener('cover-ready',updateCover);
   // Keep a fallback behind the video if its surface is recycled during a swipe.
@@ -128,6 +136,10 @@ function guardFirstFrame(v){
    v.style.background=position+' / cover no-repeat url(data:image/webp;base64,'+preview+')';
   }
   still.classList.add('revealed');
+  if(turn){
+   turn.classList.add('revealed');
+   setTimeout(()=>turn.remove(),150)
+  }
   v.removeEventListener('playing',start);
   v.removeEventListener('timeupdate',fallback)
  }
@@ -146,14 +158,21 @@ function guardFirstFrame(v){
    requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
  // A partially streamed clip may be released after a fast scroll past it.
- v.addEventListener('emptied',()=>{
-  if(!shown)return;
+ function reset(){
   shown=false;
   still.classList.remove('revealed');
   v.addEventListener('cover-ready',updateCover);
   v.addEventListener('playing',start);
-  v.addEventListener('timeupdate',fallback)
- });
+  v.addEventListener('timeupdate',fallback);
+  updateCover()
+ }
+ v.addEventListener('emptied',reset);
+ if(v.closest('.stage')){
+  v.addEventListener('restart-cover',reset);
+  v.addEventListener('seeked',()=>{
+   if(v.paused&&$('.turn',v.parentElement))requestAnimationFrame(()=>requestAnimationFrame(reveal))
+  })
+ }
  v.addEventListener('playing',start);
  v.addEventListener('timeupdate',fallback);
 }
@@ -240,68 +259,6 @@ function frameMatches(video){
 frameMatches($('.stage [data-film=eden-reel]'));
 const tabs=all('[data-scene]'),slides=all('.slide'),heroMovies=slides.map(el=>$('video',el));
 const videos=all('video'),onScreen=new Set();
-// Source-space centres for the 16:9 reels. Keep the still and video aligned
-// on rotation, first paint, seeks and return visits, using one video decoder.
-const tallScreen=matchMedia('(max-aspect-ratio:4/5)');
-function pan(t,from,to){
- const u=Math.max(0,Math.min(1,(t-from)/(to-from)));
- return u*u*(3-2*u)
-}
-function framePortrait(video,centreAt){
- const slide=video.parentElement;
- let visible=0,queued=false,last='';
- function update(t){
-  if(!visible)return;
-  // object-position is a percentage of the cropped width, not the source.
-  const x=(centreAt(t)-50*visible)/(1-visible);
-  const focus=Math.max(0,Math.min(100,x)).toFixed(2)+'%';
-  if(last!==focus){
-   slide.style.setProperty('--focus',focus);
-   last=focus
-  }
- }
- function schedule(){
-  if(queued||!visible||video.paused||video.ended)return;
-  queued=true;
-  function advance(_,frame){
-   queued=false;
-   if(!video.seeking)update(frame?.mediaTime??video.currentTime);
-   schedule()
-  }
-  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(advance);
-  else requestAnimationFrame(advance)
- }
- function syncFrame(){
-  update(video.currentTime);
-  schedule()
- }
- function resize(){
-  if(!tallScreen.matches||!slide.clientHeight){
-   visible=0;last='';slide.style.removeProperty('--focus');
-   return
-  }
-  visible=Math.min(.99,slide.clientWidth/slide.clientHeight*9/16);
-  syncFrame()
- }
- new ResizeObserver(resize).observe(slide);
- tallScreen.addEventListener('change',resize);
- for(const event of ['playing','seeked','loadedmetadata','emptied'])video.addEventListener(event,syncFrame);
- resize()
-}
-// The CG and gameplay share a timeline with edit points on a 30 Hz grid.
-framePortrait($('.stage .implosion video'),t=>{
- const n=Math.round(t*30);
- if(n<160)return 51;
- if(n<221)return 55+6*pan(t,6.50,7.12);
- if(n<271)return 51;
- // Track the ice cave firefight, then cut to the point of impact.
- if(n<358)return 39+5*pan(t,9.30,9.68)-8*pan(t,9.78,10.25)+7*pan(t,10.72,11.37);
- if(n<407)return 81;
- if(n<448)return 61-18*pan(t,14.18,14.57);
- if(n<469)return 47;
- if(n<519)return 46+5*pan(t,16.35,17.05);
- return 71+7*pan(t,17.85,18.55)-25*pan(t,18.69,19.01)
-});
 let current=0,anim=0,mark=0,fallback=0;
 const canRun=()=>!document.hidden&&!paused;
 // Completed nearby downloads can go straight to the player. Object URLs
@@ -346,13 +303,85 @@ function projectProgress(shot,progress){
 // Only the next film is eligible, including the final-to-first transition.
 const advanceSeconds=phone?2:4;
 let queuedFilm=null;
+// The portrait masters already contain the camera moves. No CSS pan has to
+// race the compositor at a hard cut. A rotation is the only source change.
+function turnReels(){
+ for(const v of heroMovies){
+  const key=v.dataset.film;
+  if(!hasPortrait(key))continue;
+  const active=v===heroMovies[current],showing=active&&onScreen.has(v);
+  const loaded=v.hasAttribute('src');
+  if(saving?.v===v)saving.controller.abort();
+  if(!loaded&&!v.hasAttribute('poster')){
+   v.dispatchEvent(new Event('cover-ready'));
+   continue
+  }
+  let t=active?(v._turnTime??resumeAt.get(v)??v.currentTime):0;
+  if(key==='implosion-home'){
+   // Match the first frame after the avalanche between the two edits.
+   if(tallScreen.matches)t=Math.max(0,t-Math.min(44/30,Math.max(0,t-404/30)));
+   else if(t>=404/30)t+=44/30
+  }
+  const slide=v.parentElement;
+  if(showing&&v.readyState>=2&&t>0&&!$('.turn',slide)){
+   const still=document.createElement('canvas');
+   still.className='turn film-still';
+   still.width=v.videoWidth;still.height=v.videoHeight;
+   still.getContext('2d').drawImage(v,0,0);
+   slide.append(still)
+  }
+  v.oncanplay=v.onseeked=null;
+  v.removeAttribute('poster');
+  v.dispatchEvent(new Event('restart-cover'));
+  cover(v);
+  if(!loaded)continue;
+  v.removeAttribute('src');v.load();
+  if(!showing&&v!==queuedFilm){
+   if(t>0)resumeAt.set(v,t);
+   continue
+  }
+  if(t>0){
+   v._turnTime=t;
+   // Some WebKit builds acknowledge a seek at time zero during decoder startup.
+   // Retain the outgoing frame until the new stream reaches the intended time.
+   v.oncanplay=()=>{
+    v.oncanplay=null;
+    const at=Math.min(t,Math.max(0,v.duration-.05));
+    let retried=false;
+    v.onseeked=()=>{
+     if(!retried&&Math.abs(v.currentTime-at)>.4){
+      retried=true;
+      v.currentTime=at;
+      return
+     }
+     v.onseeked=null;
+     delete v._turnTime
+    };
+    v.currentTime=at
+   }
+  }
+  v.preload='auto';loadFilm(v);
+  if(showing&&canRun())run(v,true)
+ }
+}
+tallScreen.addEventListener('change',turnReels);
+function rewind(v){
+ v.oncanplay=v.onseeked=null;
+ delete v._turnTime;
+ resumeAt.delete(v);
+ $('.turn',v.parentElement)?.remove();
+ if(v.readyState>=1&&(v.ended||v.currentTime>0)){
+  v.dispatchEvent(new Event('restart-cover'));
+  v.currentTime=0
+ }
+}
 function warmNext(){
  const next=heroMovies[(current+1)%heroMovies.length];
  if(next===queuedFilm)return;
  queuedFilm=next;
  next.preload='auto';
  loadFilm(next);
- if(next.readyState>=1 && (next.ended||next.currentTime>0))next.currentTime=0
+ rewind(next)
 }
 function clearWarmup(){
  if(queuedFilm)queuedFilm.preload='none';
@@ -667,7 +696,7 @@ function change(i){
  });
  const v=heroMovies[current];
  if(queuedFilm===v)queuedFilm=null;else clearWarmup();
- if(v.readyState>=1&&v.currentTime>0)v.currentTime=0;
+ rewind(v);
  sync()
 }
 function selectProject(slot){
