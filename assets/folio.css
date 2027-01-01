@@ -16,6 +16,13 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 #top{min-height:100svh;background:#161f2d;display:grid;grid-template-rows:clamp(72px,9.15svh,106px) 1fr auto;isolation:isolate;position:relative;overflow:hidden}
 .stage,.slide,.stage:after{position:absolute;inset:0}
 .stage{z-index:-1}
+/* One persistent gradient above the carousel, independent of slide opacity. */
+.stage:after{
+ content:"";z-index:2;pointer-events:none;
+ background:
+  linear-gradient(90deg,#070e1dbe,#070e1d80 26%,#070e1d29 52%,#070e1d12 75%),
+  linear-gradient(0deg,#080e1bec,#080e1b70 19%,#080e1b00 45%,#080e1b00 76%,#080e1bb8)
+}
 /* Leave a fully opaque frame behind the incoming film until its fade finishes. */
 .slide{opacity:0;transition:opacity 0s .48s}
 .slide.live{opacity:1;z-index:1;transition:opacity .48s var(--ease)}
@@ -50,13 +57,7 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 .strip button:hover img{transform:translateY(-3px)}
 .strip button i{display:block;background:#c7dbff52;height:2px;margin-top:6px}
 .strip button i:after{content:'';display:block;height:100%;width:100%;background:#f8fcff;transform:scaleX(var(--time,0));transform-origin:left}
-/* Keep the desktop film clear between the title and the controls. */
 @media(min-width:721px){
- .identity>div{position:relative}
- .topline:before,.identity>div:before,.bottom:before{content:"";position:absolute;z-index:-1;pointer-events:none}
- .topline:before{inset:0 0 auto;height:clamp(120px,21svh,240px);background:linear-gradient(#070e1dcc,transparent)}
- .identity>div:before{inset:-110% -66% -180% -100%;background:radial-gradient(ellipse 73% 50% at 27% 50%,#070e1de6 0%,#070e1da6 46%,transparent)}
- .bottom:before{inset:auto 0 0;height:clamp(144px,25svh,300px);background:linear-gradient(0deg,#080e1ad9,transparent)}
  .identity,.now,.stamp{text-shadow:0 1px 6px #050b19a6}
  .strip button{background:linear-gradient(#0c111d calc(100% - 8px),transparent 0)}
 }
@@ -176,7 +177,7 @@ main{background:var(--base)}
  :root{--space:36px;--gap:8px;--nav:82px}
  .wrap,main .wrap,.dock,#profile{width:90%}
  #top{grid-template-rows:66px 1fr auto}
- .stage:after{content:'';z-index:2;background:linear-gradient(0deg,#090e1bf7,#080f1ca8 26%,#080f1c2b 70%,#081224c7),linear-gradient(90deg,#06102982,transparent)}
+ .stage:after{background:linear-gradient(0deg,#090e1bf7,#080f1ca8 26%,#080f1c2b 70%,#081224c7),linear-gradient(90deg,#06102982,transparent)}
  .stage .eden :is(video,.film-still){object-position:51% center}
  .stage .treeverse :is(video,.film-still){object-position:55% center}
  .stamp{font-size:10px;letter-spacing:.115em}
