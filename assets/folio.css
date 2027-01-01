@@ -58,6 +58,7 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 .strip button i{display:block;background:#c7dbff52;height:2px;margin-top:6px}
 .strip button i:after{content:'';display:block;height:100%;width:100%;background:#f8fcff;transform:scaleX(var(--time,0));transform-origin:left}
 @media(min-width:721px){
+ .stage:after{opacity:.85}
  .identity,.now,.stamp{text-shadow:0 1px 6px #050b19a6}
  .strip button{background:linear-gradient(#0c111d calc(100% - 8px),transparent 0)}
 }
