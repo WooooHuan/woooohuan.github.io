@@ -16,10 +16,14 @@ const phone=matchMedia('(max-width:720px), (pointer:coarse) and (max-height:600p
 const mediaRoot='assets/media/';
 const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext+
  (key==='pv-highlights' && ext==='mp4'?'?v=24':
-  key==='pv-red' && ext==='mp4'?'?v=23':
+  key==='pv-red' && ext==='mp4'?'?v=27':
   (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
 const coverURL=(k,entry=k)=>mediaURL(entry,'webp',phone&&phoneMedia.posters.includes(k)?'compact':'')+(k==='pv-highlights'?'?v=24':'?v=22');
-const thumbURL=k=>mediaURL(k,'webp',phone?'thumb':'nav');
+const thumbURL=k=>{
+ const strip=!k.startsWith('pv-puzzle');
+ const small=strip && Math.min(innerWidth*.868,1650)*.7/6*devicePixelRatio<=240;
+ return mediaURL(k,'webp',phone||small?'thumb':'nav')
+};
 const filmURL=v=>{
  const file=v.dataset.film;
  return mediaURL(file,'mp4',phone&&phoneMedia.videos.includes(file)?'compact':'')
@@ -43,7 +47,7 @@ const artwork=new IntersectionObserver(entries=>{
   if(target.tagName==='VIDEO')cover(target);
   else target.src=target.dataset.cover
  }
-},{rootMargin:phone?'520px 0px':'220px 0px'});
+},{rootMargin:phone?'520px 0px':'1550px 0px'});
 const clip=(k,hero=false)=>`<video data-film="${k}" muted ${hero?'':'loop'} playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>`;
 const shots=reel.flatMap((key,slot)=>{
  const p=projects[key],sequence=p.opening||[p.feature];
@@ -92,7 +96,7 @@ $('#profile').innerHTML=`<div>
 // WebKit can clear the native poster as soon as play() starts loading.
 // Keep a separate still in front until a frame reaches the compositor.
 function guardFirstFrame(v){
- const minimumTime=phone ? .06 : .025;
+ const minimumTime=phone ? .06 : .008;
  const still=new Image();
  still.className='film-still';
  still.alt='';
@@ -140,6 +144,15 @@ function guardFirstFrame(v){
   if(!v.paused&&v.readyState>=2&&v.currentTime>=minimumTime)
    requestAnimationFrame(()=>requestAnimationFrame(reveal))
  }
+ // A partially streamed clip may be released after a fast scroll past it.
+ v.addEventListener('emptied',()=>{
+  if(!shown)return;
+  shown=false;
+  still.classList.remove('revealed');
+  v.addEventListener('cover-ready',updateCover);
+  v.addEventListener('playing',start);
+  v.addEventListener('timeupdate',fallback)
+ });
  v.addEventListener('playing',start);
  v.addEventListener('timeupdate',fallback);
 }
@@ -236,13 +249,23 @@ battleReel.requestVideoFrameCallback?.(function frame(_, {mediaTime}){
 });
 let current=0,anim=0,mark=0,fallback=0;
 const canRun=()=>!document.hidden&&!paused;
+// Completed nearby downloads can go straight to the player. Object URLs
+// are document-local and the browser frees them when leaving the page.
+const readyFiles=new Map();
+const resumeAt=new WeakMap();
+let saving=null;
 function loadFilm(v){
  if(!v.hasAttribute('src')){
   const k=v.dataset.film;
+  if(saving?.v===v)saving.controller.abort();
   v.muted=true;
   v.defaultPlaybackRate=speed[k]||1;
   cover(v);
-  v.src=filmURL(v);
+  v.src=readyFiles.get(k)||filmURL(v);
+  if(resumeAt.has(v)){
+   v.currentTime=resumeAt.get(v);
+   resumeAt.delete(v)
+  }
   v.playbackRate=v.defaultPlaybackRate
  }
 }
@@ -317,23 +340,109 @@ function sync(){
  const library=all('main video');
  const useCache=/Chrom(?:ium|e)\//.test(navigator.userAgent) &&
     /^https?:$/.test(location.protocol) && window.fetch && window.AbortController && window.ReadableStream;
+ const desktop=useCache&&!phone;
  const attempted=new Set();
- let saving=null;
- async function cacheFilm(v){
+ const nearby=new Set();
+ let pinnedBytes=0;
+ // The rolling queue has no traffic cap. Only pin the first few screens'
+ // responses in local blobs. Distant files use the normal HTTP cache.
+ const pinBudget=96*1024*1024;
+ function prime(v){
+  if(!allowed()||!nearby.has(v)||v.hasAttribute('src')||v.closest('[hidden]')||
+     v.hasAttribute('data-hold')||!attempted.has(v.dataset.film))return;
+  v.preload='auto';
+  loadFilm(v)
+ }
+ // Promote cached responses to players throughout a continuous scroll.
+ // The network queue can still wait for the visible media to have headroom.
+ if(desktop){
+  const approach=new IntersectionObserver(entries=>{
+   for(const {target:v,isIntersecting} of entries){
+    if(!isIntersecting){nearby.delete(v);continue}
+    nearby.add(v);
+    prime(v)
+   }
+  },{rootMargin:'1050px 0px 1400px'});
+  for(const v of library)approach.observe(v);
+  // If the visitor starts scrolling before the fetch queue catches up,
+  // let the next visible row stream immediately instead of waiting for a
+  // full file. Keep offscreen players paused.
+  let previous=scrollY;
+  addEventListener('scroll',()=>{
+   const down=scrollY>previous;
+   previous=scrollY;
+   if(!allowed())return;
+   for(const v of nearby){
+    if(v.hasAttribute('data-hold')||v.closest('[hidden]')||onScreen.has(v))continue;
+    const box=v.getBoundingClientRect();
+    const distance=down?box.top-innerHeight:66-box.bottom;
+    if(distance<0||distance>470||!box.width)continue;
+    if(v.hasAttribute('src')){
+     // Give already decoded media a short compositor lead during scrolling,
+     // but never let a clip run below the fold while the reader is parked.
+     if(distance<95 && v.paused && v.readyState>=3 && !v.played.length){
+      run(v,true);
+      setTimeout(()=>{if(!onScreen.has(v))run(v,false)},90)
+     }
+     continue
+    }
+    if(saving?.v===v && distance>180)continue;
+    v.preload='auto';loadFilm(v)
+   }
+  },{passive:true});
+  // A fast pass can otherwise leave the next trailer competing with the
+  // visible section. Only release an incomplete, never-played trailer.
+  const banner=new IntersectionObserver(([e])=>{
+   if(e.isIntersecting)return;
+   const next=heroMovies[(current+1)%heroMovies.length];
+   if(next.paused && !next.played.length && next.networkState===next.NETWORK_LOADING &&
+      next.hasAttribute('src') && !settled(next)){
+    next.removeAttribute('src');next.preload='none';next.load()
+   }
+  });
+  banner.observe($('#top'));
+  // After a fast pass, unfinished streams can occupy all connections.
+  // Keep finished buffers and never interrupt a visible player or an active seek.
+  document.addEventListener('pause',({target:v})=>{
+   if(v.tagName!=='VIDEO'||!canRun()||onScreen.has(v)||v.src.startsWith('blob:'))return;
+   if(v.closest('.stage') && v!==heroMovies[current])return;
+   if(v.closest('.puzzle') && v!==$('.puzzle video[data-chosen]'))return;
+   if(!v.paused||v.seeking||v.ended||v.networkState!==v.NETWORK_LOADING||settled(v))return;
+   if(v.currentTime>0)resumeAt.set(v,v.currentTime);
+   v.removeAttribute('src');
+   v.preload='none';
+   v.load()
+  },true)
+ }
+ async function cacheFilm(v,pin){
   const controller=new AbortController();
   saving={v,controller,last:performance.now()};
   try{
+   const key=v.dataset.film;
+   if(pin)cover(v);
    const response=await fetch(filmURL(v),{signal:controller.signal,priority:'low'});
-   if(!response.ok||!response.body)return;
-   // Drain one response at a time into the browser cache without storing
-   // entire movies in JavaScript memory.
+   if(response.status!==200||!response.body)return;
+   const bytes=Number(response.headers.get('Content-Length'));
+   const parts=pin && bytes>0 && bytes+pinnedBytes<=pinBudget?[]:null;
    const reader=response.body.getReader();
-   while(!(await reader.read()).done)saving.last=performance.now()
+   let size=0;
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    saving.last=performance.now();
+    size+=value.byteLength;
+    if(parts && size<=bytes)parts.push(value)
+   }
+   if(parts && size===bytes && !controller.signal.aborted && !v.hasAttribute('src')){
+    pinnedBytes+=bytes;
+    readyFiles.set(key,URL.createObjectURL(new Blob(parts,{type:'video/mp4'})))
+   }
   }catch{
    // A normal video request is still made when the clip approaches.
   }finally{
    if(!controller.signal.aborted)attempted.add(v.dataset.film);
    saving=null;
+   if(desktop)prime(v);
    queue()
   }
  }
@@ -358,7 +467,7 @@ function sync(){
   })
  },true);
  function foregroundReady(){
-  if(queuedFilm && onScreen.has(heroMovies[current]))return false;
+  if(queuedFilm && onScreen.has(heroMovies[current]) && (!desktop||queuedFilm.readyState<3))return false;
   for(const v of onScreen){
    if(v.closest('[hidden]') || v.error || v.hasAttribute('data-hold') ||
       (v.closest('.stage') && v!==heroMovies[current]))continue;
@@ -380,7 +489,11 @@ function sync(){
   const missing=v=>!loaded.has(v.dataset.film)&&!v.hasAttribute('data-hold');
   const atTop=onScreen.has(heroMovies[current]);
   const next=heroMovies[(current+1)%heroMovies.length];
-  if(atTop && missing(next))return [next];
+  if(atTop && missing(next)){
+   if(!desktop)return [next];
+   // Don't make the first project wait behind the next trailer.
+   next.preload='auto';loadFilm(next);loaded.add(next.dataset.film)
+  }
   const edge=$('#work').offsetHeight,ranked=[],optional=[];
   for(const v of library){
    if(!missing(v))continue;
@@ -395,16 +508,17 @@ function sync(){
    ranked.push({v,score:distance+(reverse?innerHeight*2:0)})
   }
   ranked.sort((a,b)=>a.score-b.score);
-  if(ranked.length && ranked[0].score<innerHeight){
+  if(!desktop && ranked.length && ranked[0].score<innerHeight){
    const nearest=ranked[0];
    return ranked.filter(row=>row.score<=nearest.score+2).map(row=>row.v)
   }
   // Defer other trailer openings and unselected full runs until the page is ready.
   const unseen=v=>missing(v)&&!attempted.has(v.dataset.film);
-  const extra=ranked.find(row=>unseen(row.v))?.v || heroMovies.find(unseen)||optional.find(unseen);
+  const row=ranked.find(item=>unseen(item.v));
+  const extra=row?.v || heroMovies.find(unseen)||optional.find(unseen);
   if(!extra)return [];
   if(!useCache)return [extra];
-  if(!saving)cacheFilm(extra);
+  if(!saving)cacheFilm(extra,desktop&&row?.score<4*innerHeight);
   return null
  }
  function prepare(){
@@ -433,7 +547,7 @@ function sync(){
  }
  function queue(reset=false){
   if(saving && (!allowed()||saving.v.hasAttribute('src')))saving.controller.abort();
-  if(done && reset && attempted.size)done=false;
+  if(!desktop && done && reset && attempted.size)done=false;
   if(done)return;
   if(reset){clearTimeout(timer);timer=0}
   if(!timer && allowed())timer=setTimeout(prepare,reset?idle:100)

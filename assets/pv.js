@@ -40,12 +40,12 @@
  const answers=$('#set-swap .films');
  const pair=all('video',answers);
  const cues=[
-  {change:515,start:[75,636],label:copy('Blue','藍光'),move:copy('Parry','彈反'),
+  {change:515,start:[75,636],response:[138,707],label:copy('Blue','藍光'),move:copy('Parry','彈反'),
    attack:[copy('Close slash','近身斬'),copy('Leaping slash','跳斬')]},
-  {change:578,start:[71,654],label:copy('Red','紅光'),move:copy('Exchange','換位'),
-   attack:[copy('Thrust','突刺'),copy('Long-range counter','遠距反戳')]}
+  {change:578,start:[71,672],response:[138,733],label:copy('Red','紅光'),move:copy('Exchange','換位'),
+   attack:[copy('Thrust','突刺'),copy('Grab','抓技')]}
  ];
- const frames=1120, responses=[138,707];
+ const frames=1120;
  const pct=f=>(100*f/frames)+'%';
  const rails=pair.map((v,i)=>{
   const shot=v.parentElement,c=cues[i];
@@ -54,7 +54,7 @@
   shot.before(tile);tile.append(shot);
   const bar=document.createElement('div');
   bar.className='beat';
-  bar.innerHTML=c.start.map((a,k)=>'<i style="left:'+pct(a)+';width:'+pct(responses[k]-a)+'"></i>').join('')+
+  bar.innerHTML=c.start.map((a,k)=>'<i style="left:'+pct(a)+';width:'+pct(c.response[k]-a)+'"></i>').join('')+
    '<b style="left:'+pct(c.change)+'"></b><span></span>';
   bar.setAttribute('aria-hidden','true');
   const row=document.createElement('div');
@@ -71,7 +71,7 @@
    rails[i].phase=phase
   }
   marker.style.left=pct(n);
-  tile.classList.toggle('signal',n>=c.start[phase]&&n<responses[phase]+8)
+  tile.classList.toggle('signal',n>=c.start[phase]&&n<c.response[phase]+8)
  }
  function compare(){
   const [blue,red]=pair;
