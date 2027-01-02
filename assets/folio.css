@@ -24,14 +24,17 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
   linear-gradient(0deg,#080e1bec,#080e1b70 19%,#080e1b00 45%,#080e1b00 76%,#080e1bb8)
 }
 /* Leave a fully opaque frame behind the incoming film until its fade finishes. */
-.slide{opacity:0;transition:opacity 0s .48s}
-.slide.live{opacity:1;z-index:1;transition:opacity .48s var(--ease)}
+.slide{opacity:0;transition:opacity 0s .28s}
+/* One alpha step keeps Chromium from culling the incoming video before its first frame. */
+.slide.priming{opacity:.004;z-index:2;transition:none}
+.slide.live{opacity:1;z-index:1;transition:opacity .28s var(--ease)}
 .slide.coring.live{transition-duration:.13s}
 .slide.pullback{background:linear-gradient(180deg,#202d40,#0d1523)}
 .slide.pullback :is(video,.film-still){opacity:0}
 .matches{position:absolute;inset:0;height:100%;width:100%;mask-image:linear-gradient(to bottom,transparent var(--a),black calc(var(--a) + var(--feather)),black calc(var(--b) - var(--feather)),transparent var(--b))}
 .stage.cut .slide.live{transition-duration:.14s}
-.stage .film-still:not(.revealed){transition:none}
+.stage .film-still:not(.revealed),.stage .slide:not(.live) .film-still{transition:none}
+.stage .film-still.revealed{transition-duration:45ms}
 .slide :is(video,.film-still){object-position:53% 50%}
 .topline,.stamp,.langs,.bottom,.strip,.dock,.links,.utils,.endbar{display:flex;align-items:center}
 .topline,.bottom{justify-content:space-between}

@@ -24,7 +24,35 @@ const mediaURL=(key,ext,folder='')=>mediaRoot+(folder?folder+'/':'')+key+'.'+ext
   key==='pv-red' && ext==='mp4'?'?v=27':
   key==='cj-shot' && ext==='mp4'?'?v=32':
   (!folder||key==='pv-puzzle4') && ext==='mp4' && /^(YT188-all|pv-puzzle[345])$/.test(key)?'?v=18':'');
-const coverURL=(k,entry=k)=>mediaURL(entry,'webp',portraitFilm(k)?'portrait':phone&&phoneMedia.posters.includes(k)?'compact':'')+
+// Only reuse compact encodes with matching frame counts and timing.
+// Size for the largest placement (some trailers also fill the opening).
+// Lock a file's choice once requested so prefetch, still and player agree.
+const compactSizes=new Map();
+function sizeGroup(w,h,keys){
+ for(const k of keys.split(' '))compactSizes.set(k,[w,h])
+}
+sizeGroup(1280,720,'capsule-home treeverse-intro YT324-teaser coring-teaser eden-intro eden-reel implosion-home');
+sizeGroup(1024,576,'YT322-teaser implosion-reel');
+sizeGroup(896,504,'ch-territory ch-grab-079 ch-survival-080 YT141-reveals YT188-all materials-032 YT168-pong climb');
+sizeGroup(976,402,'cj-shot');
+sizeGroup(832,440,'YT148-hall YT148-lava');
+sizeGroup(832,520,'YT201-proto');
+sizeGroup(800,450,'YT067-arena YT068-arena');
+sizeGroup(832,468,'YT209-proto');
+const compactChoices=new Map();
+function compactFor(k){
+ if(!compactSizes.has(k))return false;
+ if(!compactChoices.has(k)){
+  const [w,h]=compactSizes.get(k),dpr=window.devicePixelRatio||1;
+  const players=videos.filter(v=>v.dataset.film===k);
+  compactChoices.set(k,players.length>0&&players.every(v=>{
+   const box=v.getBoundingClientRect();
+   return box.width>0&&box.height>0&&box.width*dpr<=w&&box.height*dpr<=h
+  }))
+ }
+ return compactChoices.get(k)
+}
+const coverURL=(k,entry=k)=>mediaURL(entry,'webp',portraitFilm(k)?'portrait':(phone ? phoneMedia.posters.includes(k) : compactFor(k))?'compact':'')+
  (k==='pv-opening'||portraitFilm(k)?'?v=37':k==='pv-highlights'?'?v=24':'?v=22');
 const thumbURL=k=>{
  const strip=!k.startsWith('pv-puzzle');
@@ -33,7 +61,7 @@ const thumbURL=k=>{
 };
 const filmURL=v=>{
  const file=v.dataset.film;
- return mediaURL(file,'mp4',portraitFilm(file)?'portrait':phone&&phoneMedia.videos.includes(file)?'compact':'')
+ return mediaURL(file,'mp4',portraitFilm(file)?'portrait':(phone ? phoneMedia.videos.includes(file) : compactFor(file))?'compact':'')
 };
 function cover(v){
  if(v.hasAttribute('poster'))return;
@@ -103,7 +131,8 @@ $('#profile').innerHTML=`<div>
 // WebKit can clear the native poster as soon as play() starts loading.
 // Keep a separate still in front until a frame reaches the compositor.
 function guardFirstFrame(v){
- const minimumTime=phone ? .06 : .008;
+ const opening=!!v.closest('.stage');
+ const minimumTime=opening ? .01 : phone ? .06 : .008;
  const still=new Image();
  still.className='film-still';
  still.alt='';
@@ -145,6 +174,20 @@ function guardFirstFrame(v){
   v.removeEventListener('timeupdate',fallback)
  }
  function start(){
+  // Some browsers suppress video frame callbacks. Don't wait for timeupdate
+  // (often hundreds of ms) once the next decoder is already running.
+  if(opening){
+   let painted=!v.requestVideoFrameCallback;
+   if(!painted)v.requestVideoFrameCallback(()=>{painted=true});
+   const deadline=performance.now()+100;
+   requestAnimationFrame(function ready(now){
+    if(shown||v.paused||v.error)return;
+    if((painted||now>=deadline)&&v.currentTime>=minimumTime&&v.readyState>=2&&!v.seeking&&v._turnTime==null)
+     requestAnimationFrame(reveal);
+    else requestAnimationFrame(ready)
+   });
+   return
+  }
   if(v.requestVideoFrameCallback){
    v.requestVideoFrameCallback(function next(){
     if(shown||v.paused||v.error)return;
@@ -303,10 +346,17 @@ function projectProgress(shot,progress){
 }
 // Only the next film is eligible, including the final-to-first transition.
 const advanceSeconds=phone?2:4;
-let queuedFilm=null;
+let queuedFilm=null,starting=null,leaving=null,fadeTimer;
+function finishFade(){
+ clearTimeout(fadeTimer);
+ if(leaving&&leaving!==heroMovies[current])run(leaving,false);
+ leaving=null
+}
 // The portrait masters already contain the camera moves. No CSS pan has to
 // race the compositor at a hard cut. A rotation is the only source change.
 function turnReels(){
+ finishFade();
+ if(starting)clearWarmup();
  for(const v of heroMovies){
   const key=v.dataset.film;
   if(!hasPortrait(key))continue;
@@ -385,6 +435,11 @@ function warmNext(){
  rewind(next)
 }
 function clearWarmup(){
+ if(starting){
+  starting.parentElement.classList.remove('priming');
+  run(starting,false)
+ }
+ starting=null;
  if(queuedFilm)queuedFilm.preload='none';
  queuedFilm=null
 }
@@ -403,15 +458,30 @@ function tick(now){
  tabs[shot.slot].style.setProperty('--time',projectProgress(shot,progress));
  if((Number.isFinite(film.duration) && film.duration-film.currentTime<=advanceSeconds) ||
     (fallback>0 && progress>=1-advanceSeconds/7))warmNext();
- if(progress>=1||film.ended){change(current+1);return}
+ // Start just the next decoder before the end. Crossfade moving frames
+ // once its cover clears. Keep the normal end/blocked-autoplay fallback.
+ const left=(film.duration-film.currentTime)/film.playbackRate;
+ const next=shots[(current+1)%shots.length];
+ const quick=shot.key===next.key||next.key==='coring';
+ if(starting&&(film.seeking||left>.5))clearWarmup();
+ if(queuedFilm&&!starting&&!film.paused&&!film.seeking&&left<=(quick ? .15 : .25)){
+  starting=queuedFilm;
+  // Keep the next surface in the compositor during decoder startup.
+  starting.parentElement.classList.add('priming');
+  run(starting,true)
+ }
+ const overlap=starting&&!starting.paused&&!starting.seeking&&starting.readyState>=3&&
+    starting.nextElementSibling.classList.contains('revealed')&&
+    (left<=(quick ? .08 : .16)||starting.currentTime>=.14);
+ if(overlap||progress>=1||film.ended){change(current+1);return}
  anim=requestAnimationFrame(tick)
 }
 function sync(){
  const ok=canRun();
  const active=heroMovies[current];
- if(!ok||!onScreen.has(active))clearWarmup();
+ if(!ok||!onScreen.has(active)){clearWarmup();finishFade()}
  if(onScreen.has(active))cover(active);
- for(const v of videos)run(v,ok&&onScreen.has(v)&&!v.hasAttribute('data-hold')&&!v.closest('[hidden]')&&(!v.closest('.puzzle')||v.hasAttribute('data-chosen'))&&(!v.closest('.stage')||v===active));
+ for(const v of videos)run(v,ok&&onScreen.has(v)&&!v.hasAttribute('data-hold')&&!v.closest('[hidden]')&&(!v.closest('.puzzle')||v.hasAttribute('data-chosen'))&&(!v.closest('.stage')||v===active||v===starting||v===leaving));
  if(ok&&onScreen.has(active)){
   if(!anim){mark=performance.now();anim=requestAnimationFrame(tick)}
  }
@@ -684,7 +754,8 @@ function watchFilms(){
  for(const img of all('img[data-cover]'))artwork.observe(img)
 }
 function change(i){
- const previous=shots[current];
+ finishFade();
+ const previous=shots[current],old=heroMovies[current];
  current=(i+shots.length)%shots.length;fallback=0;
  $('.stage').classList.toggle('cut',previous.file.endsWith('-intro')&&previous.key===shots[current].key);
  const {key,slot}=shots[current];
@@ -696,16 +767,37 @@ function change(i){
   tab.style.setProperty('--time',slot===j?(paused?1:projectProgress(shots[current],0)):0)
  });
  const v=heroMovies[current];
- if(queuedFilm===v)queuedFilm=null;else clearWarmup();
- rewind(v);
+ if(canRun()&&old!==v&&onScreen.has(old)&&!old.paused){
+  leaving=old;
+  fadeTimer=setTimeout(finishFade,300)
+ }
+ if(queuedFilm===v){
+  v.parentElement.classList.remove('priming');
+  queuedFilm=null;
+  starting=null
+ }
+ else{clearWarmup();rewind(v)}
  sync()
 }
 function selectProject(slot){
  const chosen=(slot+reel.length)%reel.length;
  change(shots.findIndex(s=>s.slot===chosen))
 }
-tabs.forEach((b,i)=>b.onclick=()=>{
- if(i===shots[current].slot)location.hash=reel[i];else selectProject(i)
+tabs.forEach((b,i)=>{
+ let hover;
+ function prepare(){
+  if(!canRun()||!onScreen.has(heroMovies[current])||i===shots[current].slot||
+     navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType))return;
+  const v=heroMovies[shots.findIndex(s=>s.slot===i)];
+  v.preload='auto';
+  loadFilm(v)
+ }
+ b.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')hover=setTimeout(prepare,90)});
+ b.addEventListener('pointerleave',()=>clearTimeout(hover));
+ b.addEventListener('focus',prepare);
+ b.onclick=()=>{
+  if(i===shots[current].slot)location.hash=reel[i];else selectProject(i)
+ }
 });
 document.addEventListener('visibilitychange',sync);
 function motionLabel(){
