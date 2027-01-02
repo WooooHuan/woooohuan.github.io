@@ -1,9 +1,10 @@
 'use strict';
 const copy=(en,zh)=>({en,zh});
 const group=(id,en,zh,layout,...clips)=>({id,title:copy(en,zh),layout,clips});
+const developmentFootage=copy('Development footage','開發中畫面');
 const projects={
  'project-v':{
-  name:'Project V',studio:copy('Solo development','獨立開發'),
+  name:'Project V',footageNote:developmentFootage,studio:copy('Solo development','獨立開發'),
   role:copy('Direction, programming & technical art','遊戲統籌、程式、技術美術'),
   feature:'pv-duels',opening:['pv-opening'],
   groups:[
@@ -27,12 +28,12 @@ const projects={
   feature:'YT324-teaser',opening:['treeverse-intro','YT324-teaser'],
   groups:[
    group('weapons','Greatsword slams, shield rushes & retreating shots','大劍震地、劍盾突進與後躍射擊','three weapons','tv-greatsword','tv-shield','tv-bow'),
-   group('encounters','Boss encounter tests','首領戰測試','three','tv-wolf','tv-solon','tv-field'),
+   group('encounters','Boss encounter tests','首領戰測試','three','tv-solon','tv-wolf','tv-field'),
    group('timing','From timeline to impact','從技能時間軸到命中判定','timing','editor','boss-warning')
   ]
  },
  coring:{
-  name:'Coring',studio:'Kindcore Games',
+  name:'Coring',footageNote:developmentFootage,studio:'Kindcore Games',
   role:copy('Technical Artist','技術美術'),
   feature:'coring-teaser',
   groups:[

@@ -107,8 +107,9 @@ $('#work').innerHTML=`<div class="wrap dock"><a class="brand" href="#top">Woo</a
  <div class="utils">${languages}</div></div>`;
 function projectPage(id){
  const p=projects[id];
+ const note=p.footageNote?`<small class="footage-note">${text(p.footageNote)}</small>`:'';
  const credit=`<div class="credit">${p.studio?`<div class="tiny">${text(p.studio)}</div>`:''}
-  <h2>${text(p.name)}</h2><div class="role">${text(p.role)}</div></div>`;
+  <h2>${text(p.name)}${note}</h2><div class="role">${text(p.role)}</div></div>`;
  const intro=p.feature?`<div class="lead">${credit}<div class="feature">${clip(p.feature)}</div></div>`:credit;
  const blocks=p.groups.map(({id:key,title,layout,clips})=>`
   <section class="unit ${layout}" id="set-${key}">
