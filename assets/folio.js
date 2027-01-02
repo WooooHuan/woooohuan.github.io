@@ -211,8 +211,8 @@ function guardFirstFrame(v){
   updateCover()
  }
  v.addEventListener('emptied',reset);
+ v.addEventListener('restart-cover',reset);
  if(v.closest('.stage')){
-  v.addEventListener('restart-cover',reset);
   v.addEventListener('seeked',()=>{
    if(v.paused&&$('.turn',v.parentElement))requestAnimationFrame(()=>requestAnimationFrame(reveal))
   })
@@ -324,6 +324,21 @@ function loadFilm(v){
   }
   v.playbackRate=v.defaultPlaybackRate
  }
+}
+// Decode nearby posters and first frames without running the media clock.
+function canPrime(){
+ const net=navigator.connection;
+ return canRun()&&!net?.saveData&&navigator.onLine!==false&&!/^(slow-2g|2g)$/.test(net?.effectiveType)
+}
+function prepareFrame(v){
+ if(v.hasAttribute('src'))return;
+ v.preload='auto';
+ loadFilm(v)
+}
+function restartFilm(v){
+ resumeAt.delete(v);
+ v.dispatchEvent(new Event('restart-cover'));
+ if(v.readyState>=1&&v.currentTime>0)v.currentTime=0;
 }
 function run(v,on){
  if(!on){if(!v.paused)v.pause();return}
@@ -508,43 +523,90 @@ function sync(){
   v.preload='auto';
   loadFilm(v)
  }
- // Promote cached responses to players throughout a continuous scroll.
- // The network queue can still wait for the visible media to have headroom.
- if(desktop){
-  const approach=new IntersectionObserver(entries=>{
-   for(const {target:v,isIntersecting} of entries){
-    if(!isIntersecting){nearby.delete(v);continue}
-    nearby.add(v);
-    prime(v)
-   }
-  },{rootMargin:'1050px 0px 1400px'});
-  for(const v of library)approach.observe(v);
-  // If the visitor starts scrolling before the fetch queue catches up,
-  // let the next visible row stream immediately instead of waiting for a
-  // full file. Keep offscreen players paused.
-  let previous=scrollY;
-  addEventListener('scroll',()=>{
-   const down=scrollY>previous;
-   previous=scrollY;
-   if(!allowed())return;
-   for(const v of nearby){
-    if(v.hasAttribute('data-hold')||v.closest('[hidden]')||onScreen.has(v))continue;
-    const box=v.getBoundingClientRect();
-    const distance=down?box.top-innerHeight:66-box.bottom;
-    if(distance<0||distance>470||!box.width)continue;
-    if(v.hasAttribute('src')){
-     // Give already decoded media a short compositor lead during scrolling,
-     // but never let a clip run below the fold while the reader is parked.
-     if(distance<95 && v.paused && v.readyState>=3 && !v.played.length){
-      run(v,true);
-      setTimeout(()=>{if(!onScreen.has(v))run(v,false)},90)
-     }
-     continue
+ // Prime the row ahead of the viewport on the actual player. On jumps,
+ // cancel a remote low-priority fetch before requesting the destination.
+ let scrollFrame=0,lastY=scrollY,fastUntil=0;
+ const visibleSet=new Set();
+ const approach=new IntersectionObserver(entries=>{
+  for(const {target:v,isIntersecting} of entries){
+   if(!isIntersecting){nearby.delete(v);continue}
+   nearby.add(v);
+   if(desktop)prime(v)
+  }
+  scheduleNear()
+ },{rootMargin:phone?'420px 0px 590px':'1050px 0px 1400px'});
+ for(const v of library)approach.observe(v);
+ function scheduleNear(){
+  if(!scrollFrame&&allowed())scrollFrame=requestAnimationFrame(scanNear)
+ }
+ function scanNear(){
+  scrollFrame=0;
+  if(!allowed()||(!started&&!scrollY))return;
+  const t=performance.now();
+  const quick=t<fastUntil;
+  const reach=phone?250:470;
+  visibleSet.clear();
+  if(quick){
+   if(saving&&!nearby.has(saving.v))saving.controller.abort();
+   return
+  }
+  for(const v of nearby){
+   if(v.hasAttribute('data-hold')||v.closest('[hidden]')||onScreen.has(v))continue;
+   const box=v.getBoundingClientRect();
+   if(!box.width||box.bottom<=0&&forward||box.top>=innerHeight&&!forward)continue;
+   const distance=forward?box.top-innerHeight:66-box.bottom;
+   if(distance>reach)continue;
+   if(saving?.v===v&&distance>120)continue;
+   visibleSet.add(v)
+  }
+  for(const v of visibleSet)prepareFrame(v)
+ }
+ let scrollEnd;
+ addEventListener('scroll',()=>{
+  const delta=scrollY-lastY;
+  if(Math.abs(delta)>innerHeight*.38)fastUntil=performance.now()+115;
+  lastY=scrollY;
+  if(delta)forward=delta>0;
+  scheduleNear();
+  clearTimeout(scrollEnd);
+  scrollEnd=setTimeout(scheduleNear,135)
+ },{passive:true});
+ // Prime only the destination for a navigation click, even before the
+ // smooth scroll crosses intermediate sections.
+ document.addEventListener('click',event=>{
+  const hash=event.target.closest('a[href^="#"]')?.hash;
+  const target=hash&&document.getElementById(hash.slice(1));
+  if(!target||!allowed()||event.ctrlKey||event.metaKey||event.defaultPrevented)return;
+  const film=target.id==='top'?heroMovies[current]:$('video:not([data-hold])',target);
+  if(!film)return;
+  fastUntil=performance.now()+260;
+  if(saving&&saving.v!==film)saving.controller.abort();
+  prepareFrame(film)
+ });
+ // Keep the browser cache; drop native video surfaces far from the reader.
+ // Only reclaim films that actually played, after a full absence.
+ if(phone){
+  const lastNear=new WeakMap(),playedHere=new WeakSet();
+  document.addEventListener('playing',({target})=>playedHere.add(target),true);
+  function trimPlayers(){
+   const t=performance.now();
+   for(const v of library){
+    if(!v.hasAttribute('src')||!playedHere.has(v))continue;
+    if(nearby.has(v)||onScreen.has(v)||!v.paused||v.seeking||
+       v.hasAttribute('data-hold')||v.closest('.puzzle')&&v.hasAttribute('data-chosen')){
+     lastNear.set(v,t);continue
     }
-    if(saving?.v===v && distance>180)continue;
-    v.preload='auto';loadFilm(v)
+    if(!lastNear.has(v)){lastNear.set(v,t);continue}
+    if(t-Math.max(lastNear.get(v),exits.get(v)??t)<waitForReturn||!settled(v))continue;
+    attempted.add(v.dataset.film);
+    resumeAt.delete(v);
+    v.removeAttribute('src');v.preload='none';v.load();
+    lastNear.delete(v)
    }
-  },{passive:true});
+  }
+  setInterval(trimPlayers,4000)
+ }
+ if(desktop){
   // A fast pass can otherwise leave the next trailer competing with the
   // visible section. Only release an incomplete, never-played trailer.
   const banner=new IntersectionObserver(([e])=>{
@@ -560,9 +622,11 @@ function sync(){
   // Keep finished buffers and never interrupt a visible player or an active seek.
   document.addEventListener('pause',({target:v})=>{
    if(v.tagName!=='VIDEO'||!canRun()||onScreen.has(v)||v.src.startsWith('blob:'))return;
-   if(v.closest('.stage') && v!==heroMovies[current])return;
+   // Keep the current trailer attached while out of view. Dropping src
+   // would reset its first-frame cover when scrolling back to the top.
+   if(v.closest('.stage'))return;
    if(v.closest('.puzzle') && v!==$('.puzzle video[data-chosen]'))return;
-   if(!v.paused||v.seeking||v.ended||v.networkState!==v.NETWORK_LOADING||settled(v))return;
+   if(!v.paused||v.seeking||v.ended||v.hasAttribute('data-hold')||v.networkState!==v.NETWORK_LOADING||settled(v))return;
    if(v.currentTime>0)resumeAt.set(v,v.currentTime);
    v.removeAttribute('src');
    v.preload='none';
@@ -602,10 +666,9 @@ function sync(){
   }
  }
  let timer,watchdog,forward=true,y=scrollY,pending=[],started=false,done=false;
- const idle=phone?800:150;
+ const idle=phone?380:120;
  function allowed(){
-  return canRun() && !connection?.saveData && navigator.onLine!==false &&
-    !/^(slow-2g|2g)$/.test(connection?.effectiveType)
+  return canPrime()
  }
  function ahead(v){
   const t=v.currentTime,ranges=v.buffered;
@@ -618,7 +681,7 @@ function sync(){
  document.addEventListener('pause',({target:v})=>{
   if(v.tagName!=='VIDEO'||!v.loop||!v.played.length||v.currentTime>.08)return;
   requestAnimationFrame(()=>{
-   if(canRun()&&onScreen.has(v)&&!v.closest('[hidden]')&&v.paused&&!v.error)run(v,true)
+   if(canRun()&&onScreen.has(v)&&!v.hasAttribute('data-hold')&&!v.closest('[hidden]')&&v.paused&&!v.error)run(v,true)
   })
  },true);
  function foregroundReady(){
@@ -626,7 +689,7 @@ function sync(){
   for(const v of onScreen){
    if(v.closest('[hidden]') || v.error || v.hasAttribute('data-hold') ||
       (v.closest('.stage') && v!==heroMovies[current]))continue;
-   if(v.paused || v.seeking || v.readyState<3 || v.currentTime<(phone ? .65 : .1))return false;
+   if(v.paused || v.seeking || v.readyState<3 || (!v.played.length&&v.currentTime<(phone ? .65 : .1)))return false;
    // WebKit may report no buffered ranges even at HAVE_ENOUGH_DATA.
    if(v.buffered.length && ahead(v)+.08<Math.min(phone?5:1.5,v.duration-v.currentTime))return false
   }
@@ -663,7 +726,7 @@ function sync(){
    ranked.push({v,score:distance+(reverse?innerHeight*2:0)})
   }
   ranked.sort((a,b)=>a.score-b.score);
-  if(!desktop && ranked.length && ranked[0].score<innerHeight){
+  if(!desktop && ranked.length && ranked[0].score<innerHeight*.65){
    const nearest=ranked[0];
    return ranked.filter(row=>row.score<=nearest.score+2).map(row=>row.v)
   }
@@ -672,7 +735,7 @@ function sync(){
   const row=ranked.find(item=>unseen(item.v));
   const extra=row?.v || heroMovies.find(unseen)||optional.find(unseen);
   if(!extra)return [];
-  if(!useCache)return [extra];
+  if(!useCache){attempted.add(extra.dataset.film);return [extra]}
   if(!saving)cacheFilm(extra,desktop&&row?.score<4*innerHeight);
   return null
  }
@@ -688,7 +751,7 @@ function sync(){
    saving.controller.abort()
   }
   if(!foregroundReady())return;
-  pending=pending.filter(v=>!onScreen.has(v)&&!settled(v));
+  pending=pending.filter(v=>v.hasAttribute('src')&&!onScreen.has(v)&&!settled(v));
   if(pending.length)return;
   const next=chooseNext();
   if(next===null)return;
@@ -702,7 +765,7 @@ function sync(){
  }
  function queue(reset=false){
   if(saving && (!allowed()||saving.v.hasAttribute('src')))saving.controller.abort();
-  if(!desktop && done && reset && attempted.size)done=false;
+  if(done&&reset&&attempted.size)done=false;
   if(done)return;
   if(reset){clearTimeout(timer);timer=0}
   if(!timer && allowed())timer=setTimeout(prepare,reset?idle:100)
@@ -723,34 +786,103 @@ function sync(){
  addEventListener('online',()=>queue(true));
  connection?.addEventListener?.('change',()=>queue(true))
 }
-// Scrolling past a chapter should not start a download for every passing row.
-const delays=new WeakMap();
-// Exclude the area hidden behind the project bar. A direct jump to puzzles
-// must not also download the previous pair of combat videos.
-const minVisible=phone ? .18 : 0;
+// Use a shared boundary for the battle comparison and the two-part map.
+// A tall stack on a landscape phone is measured against the available screen.
+const entrances=new WeakMap(),exits=new WeakMap(),rows=new WeakMap();
+const waitForReturn=12000;
 let lastScroll=-Infinity;
 addEventListener('scroll',()=>{lastScroll=performance.now()},{passive:true});
-const observer=new IntersectionObserver(entries=>{
+const presented=new IntersectionObserver(entries=>{
  for(const e of entries){
-  const members=e.target.tagName==='VIDEO'?[e.target]:all('video',e.target);
-  clearTimeout(delays.get(e.target));
-  const enter=()=>{for(const v of members)onScreen.add(v)};
-  if(!e.isIntersecting || e.intersectionRatio<minVisible){
-   for(const v of members)onScreen.delete(v)
-  }
-  else if(phone&&performance.now()-lastScroll<120&&!e.target.closest('.stage')&&
-          members.some(v=>!v.closest('[hidden]')&&v.readyState<3)){
-   delays.set(e.target,setTimeout(()=>{enter();sync()},100))
-  }else enter()
+  if(!e.isIntersecting)continue;
+  presented.unobserve(e.target);
+  if(canRun())e.target.parentElement.classList.add('entered')
  }
+},{rootMargin:'-66px 0px 0px'});
+// The sticky project bar never covers the opening reel. Measure its actual
+// viewport separately, with one visibility state for all the carousel slides.
+const openingView=new IntersectionObserver(([entry])=>{
+ const show=entry.isIntersecting && entry.intersectionRatio>=.001;
+ if(show===onScreen.has(heroMovies[current]))return;
+ for(const v of heroMovies)show?onScreen.add(v):onScreen.delete(v);
  sync()
-},{rootMargin:phone?'-78px 0px 0px':'-66px 0px 12px',threshold:minVisible});
-// Keep the shared clock running when only the stacked map is visible.
-function watchFilms(){
- for(const v of videos){
-  observer.observe(v.closest('.wide .shot,.puzzle .films,.answers .films')||v);
-  if(!v.closest('.stage'))artwork.observe(v)
+},{threshold:.001});
+const pendingFrame=new WeakMap();
+const observer=new IntersectionObserver(entries=>{
+ let changed=false;
+ for(const e of entries){
+  const target=e.target,members=target.tagName==='VIDEO'?[target]:all('video',target);
+  const ratio=e.intersectionRect.height/Math.max(1,Math.min(e.boundingClientRect.height,e.rootBounds?.height||innerHeight));
+  if(!e.isIntersecting||ratio<=0){
+   for(const v of members){
+    clearTimeout(entrances.get(v));entrances.delete(v);
+    clearTimeout(pendingFrame.get(v));pendingFrame.delete(v);
+    if(onScreen.delete(v)){exits.set(v,performance.now());changed=true}
+   }
+   continue
+  }
+  for(const v of members){
+   if(v.closest('[hidden]')||v.hasAttribute('data-hold'))continue;
+   if(!v.closest('.puzzle')&&performance.now()-(exits.get(v)??Infinity)>=waitForReturn){
+    restartFilm(v);exits.delete(v)
+   }
+   if(v.hasAttribute('src')||pendingFrame.has(v)||!canPrime())continue;
+   const decode=()=>{
+    pendingFrame.delete(v);
+    if(canPrime()&&!v.closest('[hidden]')&&!v.hasAttribute('data-hold'))prepareFrame(v)
+   };
+   if(performance.now()-lastScroll<100)pendingFrame.set(v,setTimeout(decode,40));
+   else decode()
+  }
+  if(ratio<.349){
+   for(const v of members){clearTimeout(entrances.get(v));entrances.delete(v)}
+   continue
+  }
+  // Every tile remains at frame zero until its own row comes into view.
+  // Keep simultaneous comparisons on the same clock.
+  for(const v of members){
+   if(onScreen.has(v)||entrances.has(v))continue;
+   const start=()=>{
+    entrances.delete(v);
+    // During a fling WebKit can deliver the next intersection after the
+    // delay has elapsed. Recheck the live bounds before starting the clock.
+    if(delay){
+     const box=target.getBoundingClientRect(),top=phone?78:66;
+     const height=Math.min(box.bottom,innerHeight)-Math.max(box.top,top);
+     if(!box.height||height<.349*Math.min(box.height,innerHeight-top))return
+    }
+    exits.delete(v);
+    onScreen.add(v);changed=true
+   };
+   const delay=(rows.get(v)||0)+(performance.now()-lastScroll<100?(phone?75:40):0);
+   if(delay)entrances.set(v,setTimeout(()=>{start();sync()},delay));
+   else start()
+  }
  }
+ if(changed)sync()
+},{rootMargin:phone?'-78px 0px 0px':'-66px 0px 0px',threshold:[0,.001,.01,.05,.1,.15,.18,.2,.25,.3,.35]});
+function watchFilms(){
+ for(const credit of all('.lead .credit'))presented.observe(credit);
+ openingView.observe($('#top'));
+ const groups=new Set();
+ for(const v of videos){
+  if(v.closest('.stage'))continue;
+  groups.add(v.closest('.wide .shot,.puzzle .films,.answers .films')||v);
+  artwork.observe(v)
+ }
+ function stagger(){
+  for(const row of all('main .films:not(.puzzle .films,.answers .films)')){
+   const count=new Map();
+   for(const v of all('video',row)){
+    const y=Math.round(v.getBoundingClientRect().top);
+    const i=count.get(y)||0;
+    rows.set(v,Math.min(i,4)*32);count.set(y,i+1)
+   }
+  }
+ }
+ stagger();
+ new ResizeObserver(stagger).observe($('main'));
+ for(const target of groups)observer.observe(target);
  for(const img of all('img[data-cover]'))artwork.observe(img)
 }
 function change(i){
@@ -862,4 +994,49 @@ if(location.hash){
 }else{
  watchFilms();
  cover(heroMovies[current])
+}
+
+// Blend back to the actual first frame only for measured bright loop cuts.
+// Keep every video frame and native loop timing. No second player or timer
+// runs when the film is off screen or outside its final fraction of a second.
+for(const v of all('main video')){
+ const length=({'cj-shot':.13,'implosion-reel':.18,'YT148-lava':.15,'eden-reel':.16,
+   'ch-knockback':.14,'YT328':.14,'pv-duels':.12})[v.dataset.film];
+ if(!length)continue;
+ const still=v.nextElementSibling;
+ let scheduled=0;
+ function clean(){
+  clearTimeout(scheduled);
+  cancelAnimationFrame(paint);
+  scheduled=paint=0;
+  still.style.removeProperty('opacity');
+  still.style.removeProperty('transition')
+ }
+ let paint=0;
+ function blend(){
+  if(v.paused||!v.loop||v.seeking||!canRun())return clean();
+  const left=(v.duration-v.currentTime)/v.playbackRate;
+  if(!Number.isFinite(left))return;
+  if(left>length+.05){
+   clean();
+   scheduled=setTimeout(blend,Math.max(10,1000*(left-length-.04)));
+   return
+  }
+  if(still.classList.contains('revealed')&&still.complete&&still.naturalWidth){
+   const x=Math.max(0,1-left/length);
+   still.style.transition='none';
+   still.style.opacity=String(x*x*(3-2*x))
+  }
+  paint=requestAnimationFrame(blend)
+ }
+ function plan(){
+  clean();
+  if(v.poster&&still.src!==v.poster&&still.classList.contains('revealed'))still.src=v.poster;
+  blend()
+ }
+ for(const e of ['playing','seeked','ratechange'])v.addEventListener(e,plan);
+ for(const e of ['pause','emptied'])v.addEventListener(e,clean);
+ v.addEventListener('seeking',()=>{
+  if(v.currentTime>.1)clean()
+ })
 }

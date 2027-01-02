@@ -16,12 +16,31 @@ img,video{display:block;width:100%;height:100%;object-fit:cover}
 #top{min-height:100svh;background:#161f2d;display:grid;grid-template-rows:clamp(72px,9.15svh,106px) 1fr auto;isolation:isolate;position:relative;overflow:hidden}
 .stage,.slide,.stage:after{position:absolute;inset:0}
 .stage{z-index:-1}
-/* One persistent gradient above the carousel, independent of slide opacity. */
+/* Portrait, small screens and browsers without mask compositing. */
 .stage:after{
  content:"";z-index:2;pointer-events:none;
  background:
   linear-gradient(90deg,#070e1dbe,#070e1d80 26%,#070e1d29 52%,#070e1d12 75%),
   linear-gradient(0deg,#080e1bec,#080e1b70 19%,#080e1b00 45%,#080e1b00 76%,#080e1bb8)
+}
+
+/* The desktop fade belongs to the entire movie stack, including its stills.
+   A 15% base plus the intersected masks preserves the former 85% shade. */
+@media (min-width:721px) and (aspect-ratio > 4/5){
+ @supports (mask-composite:intersect) and (mask-composite:add){
+  #top{background:#080e1c}
+  #top>.wrap{z-index:1}
+  .stage:after{content:none}
+  .stage{
+   z-index:0;
+   mask-image:
+    linear-gradient(#00000026,#00000026),
+    linear-gradient(90deg,#00000041,#0000007f 26%,#000000d6 52%,#000000ed 75%),
+    linear-gradient(0deg,#00000013,#0000008f 19%,#000 45%,#000 76%,#00000047);
+   mask-composite:add,intersect;
+   mask-repeat:no-repeat
+  }
+ }
 }
 /* Leave a fully opaque frame behind the incoming film until its fade finishes. */
 .slide{opacity:0;transition:opacity 0s .28s}
@@ -338,4 +357,15 @@ main{background:var(--base)}
  .identity{align-items:end;padding-block:12px clamp(20px,3svh,42px)}
  .identity h1{font-size:clamp(60px,min(22vw,9svh),128px)}
  .identity p{margin-top:.75em}
+}
+
+/* The underlying movie never moves with its credits. */
+@keyframes credit-in{
+ from{opacity:.18;transform:translateY(7px)}
+ to{opacity:1;transform:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .lead.entered .credit>*{animation:credit-in .28s cubic-bezier(.21,.68,.24,1) backwards}
+ .lead.entered h2{animation-delay:38ms}
+ .lead.entered .role{animation-delay:78ms}
 }
